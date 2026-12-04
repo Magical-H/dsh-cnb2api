@@ -659,9 +659,49 @@ test('状态面板：有账号时逐个列出并给出徽标', async () => {
   assert.equal(/天才程序员专属特权/.test(text), false, '不再显示赠送注记');
   assert.match(text, /progressbar/);
   assert.match(text, /AI credits 已用尽/, '额度用尽的原因要显示出来');
-  // 只有非就绪的那张卡给启动按钮
+  // 异常账号只显示一行错误，不再给启动按钮；按钮由可用详情区之外的流程负责
   const starts = collect(filled, ['button'], rt).filter((node) => node.kids.join('') === '启动');
-  assert.equal(starts.length, 1);
+  assert.equal(starts.length, 0);
+});
+
+test('状态面板：不可用的账号只显示一行错误，不重复令牌原因', async () => {
+  const rt = runtime();
+  const payload = {
+    configured: true,
+    accounts: [{
+      label: 'bad | acme/gateway', state: 'misconfigured', badge: 'error', action: 'start',
+      usable: false, active: false, detail: 'should-not-show', note: '令牌无效或已过期',
+      credit: { unavailable: '令牌无效或已过期' },
+      coreHours: { unavailable: '令牌无效或已过期' },
+    }],
+  };
+  const { panel } = mount('dsh-cnb2api', {
+    React: rt.React,
+    fetchImpl: async () => ({ ok: true, json: async () => payload }),
+  });
+  rt.render(panel({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } }).type, {});
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const tree = flatten(openPanel(rt, panel), rt);
+  const text = JSON.stringify(tree);
+  const texts = [];
+  const collect = (node) => {
+    if (typeof node === 'string') { texts.push(node); return; }
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(collect); return; }
+    (node.kids || []).forEach(collect);
+  };
+  collect(tree);
+  assert.equal(texts.filter((x) => x.includes('令牌无效')).length, 1, '同一错误只应出现一次');
+  assert.ok(!texts.includes('should-not-show'), '错误态不应再显示工作区细节');
+  assert.equal((text.match(/cnb2api-bar/g) || []).length, 0, '错误态不应显示额度条');
+  assert.equal((text.match(/启动/g) || []).length, 0, '错误态只显示一行原因');
+});
+
+test('悬浮球卡片：额度条同时显示 AI credits 与云开发-CPU（核时）', () => {
+  const source = fs.readFileSync(BUNDLE, 'utf8');
+  const row = source.slice(source.indexOf('function AccountRow('), source.indexOf('The workspace panel contributed'));
+  assert.match(row, /meter\(t\.panel\.coreHours, account\.coreHours, 'h'\)/);
+  assert.doesNotMatch(row, /compact\s*\n?\s*\?\s*meter\(t\.panel\.credits/);
 });
 
 test('文案：代码里引用的每个 t.* 键都在两个语言表里存在', () => {

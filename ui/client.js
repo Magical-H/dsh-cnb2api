@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
         remaining: '可用',
         frozenHint: '预扣：已从额度中扣除，停止工作区后计入已用，不返还',
         credits: 'AI credits',
-        coreHours: '核时',
+        coreHours: '云开发-CPU（核时）',
         activeAccount: '当前',
         keyFromLog: '密钥来自日志',
         keyFromConfig: '密钥来自配置',
@@ -271,7 +271,7 @@ window.__ModuleLoader__.load({
         frozen: 'frozen',
         remaining: 'left',
         frozenHint: 'Pre-charged: already deducted, booked as used when the workspace stops — not refunded',
-        coreHours: 'Core-hours',
+        coreHours: 'Cloud Dev CPU (core-hours)',
         activeAccount: 'Now',
         keyFromLog: 'Key from log',
         keyFromConfig: 'Key from config',
@@ -1033,6 +1033,17 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
             null));
       };
 
+      // 令牌/额度取不到时，note 与两个 meter 会把同一句错误说三遍；
+      // 错误态只留一行原因，其余细节等账号可用时再显示。
+      if (account.usable === false && account.note) {
+        return h('div', { className: 'cnb2api-row', 'data-usable': 'false' },
+          h('div', { className: 'cnb2api-rowhead' },
+            h('span', { className: 'cnb2api-dot', 'data-usable': 'false', title: t.panel.unusable }),
+            h('span', { className: 'cnb2api-name', title: account.label }, account.label),
+            h('span', { className: 'cnb2api-badge', 'data-tone': 'error' },
+              t.badge[account.badge] || t.badge.error)),
+          h('p', { className: 'cnb2api-note', 'data-tone': 'error' }, account.note));
+      }
       // remainingMs 缺失时不能拿 undefined 去算，否则 NaN 会让冷却徽标永不显示
       const coolingMs = Number(account.cooling?.remainingMs) || 0;
       const coolingLeft = coolingMs > 0 ? Math.ceil(coolingMs / 1000) : 0;
@@ -1110,11 +1121,10 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
           : null,
         // 额度条一律显示，用尽也显示：它是「还剩多少」唯一的图形化表达，
         // 缺了它四张卡的结构就参差不齐。
-        compact
-          ? meter(t.panel.credits, account.credit, 'cr')
-          : h(Fragment, null,
-            meter(t.panel.credits, account.credit, 'cr'),
-            meter(t.panel.coreHours, account.coreHours, 'h')));
+        // 核时走同一组 charge 接口，compact 也要显示，否则悬浮球里看不到还剩多少 CPU。
+        h(Fragment, null,
+          meter(t.panel.credits, account.credit, 'cr'),
+          meter(t.panel.coreHours, account.coreHours, 'h')));
     }
 
     /** The workspace panel contributed to the plugin's own detail page. */
