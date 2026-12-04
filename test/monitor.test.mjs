@@ -15,6 +15,7 @@ function fakeCnb(over = {}) {
     record: null,
     exists: true,
     url: 'https://860lo2zlkf-9001.cnb.run',
+    key: null,
     healthy: true,
     creditRemain: 500,
     ...over,
@@ -32,7 +33,7 @@ function fakeCnb(over = {}) {
     },
     async resolveUrl() {
       calls.resolve += 1;
-      return state.url;
+      return { url: state.url, key: state.key };
     },
     async healthy() {
       calls.health += 1;
@@ -370,4 +371,45 @@ test('换号后旧查询结束不会清掉新查询的在途引用（单飞去�
   await b;
   await monitor.quota();                          // 命中缓存或不新增
   assert.ok(n <= 2, `不该发第 3 次 readQuota，实际 ${n} 次（此前 ${calls}）`);
+});
+
+test('同一 sn 复用端点缓存，不再重读日志', async () => {
+  const cnb = fakeCnb({
+    record: { sn: 'sn-1', status: 'running', branch: 'main' },
+    key: 'sk-from-log',
+  });
+  const monitor = makeMonitor(cnb);
+  await monitor.sync();
+  assert.equal(cnb.calls.resolve, 1);
+  assert.equal(monitor.effectiveKey, 'sk-from-log');
+  assert.equal(monitor.keySource, 'log');
+
+  await monitor.sync();
+  assert.equal(cnb.calls.resolve, 1, '同一 sn 不该重读日志');
+});
+
+test('sn 变化（关闭再开 / 改配置重启）时重读日志并换掉 KEY', async () => {
+  const cnb = fakeCnb({
+    record: { sn: 'sn-old', status: 'running', branch: 'main' },
+    key: 'sk-old',
+  });
+  const monitor = makeMonitor(cnb);
+  await monitor.sync();
+  assert.equal(monitor.effectiveKey, 'sk-old');
+
+  cnb.state.record = { sn: 'sn-new', status: 'running', branch: 'main' };
+  cnb.state.key = 'sk-new';
+  cnb.state.url = 'https://new-9001.cnb.run';
+  await monitor.sync();
+  assert.equal(cnb.calls.resolve, 2, 'sn 变了必须重读日志');
+  assert.equal(monitor.url, 'https://new-9001.cnb.run');
+  assert.equal(monitor.effectiveKey, 'sk-new');
+});
+
+test('日志没有 KEY 时回退用户配置，并标明来源', async () => {
+  const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'running' }, key: null });
+  const monitor = makeMonitor(cnb, { proxyKey: 'sk-user' });
+  await monitor.sync();
+  assert.equal(monitor.effectiveKey, 'sk-user');
+  assert.equal(monitor.keySource, 'config');
 });

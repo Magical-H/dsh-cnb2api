@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.14 · 日志配对提取密钥、权限与 KEY 验证提示
+
+1. **端点发现**：`PROXY_URI` 与 `PROXY_KEY` 现在从同一份启动日志成对提取，网关转发优先用日志里的 KEY
+   （与 URI 同一次启动、天然配对），日志没有时才回退用户配置；不再读 `/workspace/detail`（实测只返回 IDE 地址，不含网关子域）。
+2. **更快取日志**：优先走 stage 接口 `/build/logs/stage/.../stage-0`（几百字节、约 200ms），失败或没命中再回退 Runner 全文日志。
+3. **按 `sn` 缓存**：CNB 云开发没有运行中热重启，URI/KEY 在同一工作区实例内固定；`sn` 变了（关闭再开、改配置重启）才重读日志。
+4. **令牌验证精确化**：新增 `verifyToken`，按 HTTP 状态与本地格式给出可确定原因 —— `sk-` 误填 PROXY_KEY、
+   401 无效/过期/吊销（CNB 统一 401，无法再细分）、403 权限不足、超时/网络错误；身份与权限用
+   `/user` + `/user/token/introspect` 精确读取。
+5. **权限提示**：配置页列出插件实际用到的四项权限（绿√/红×、必需/可选），令牌标题右侧常驻「所需权限」「去创建令牌」，
+   仅在权限错误时自动弹出；附创建引导与快捷入口 `https://cnb.cool/profile/token`。
+6. **双 KEY 验证**：PROXY_KEY 区拆成「用户配置 KEY」（可编辑）与「内置 KEY（日志提取，只读）」两栏，
+   各自带显示切换与独立验证按钮；新增 `/login/builtin-key` 路由按需读取内置 KEY，不进状态快照、不进日志。
+7. **模型配置**：自动写入 DSH 供应商时为每个模型补上 `reasoningEfforts`（off/low/medium/high）与 `input`（text/image）。
+8. **修正权限表**：stage 与 Runner 日志接口实际都只要 `repo-cnb-trigger:r`；README 权限表按实际使用情况重写。
+9. **PROXY_KEY 可留空**：用户配置的 KEY 只是日志无内置 KEY 时的兜底，留空不再阻止保存账号。
+10. **测试**：新增日志配对、stage 优先/回退、`sn` 缓存、KEY 回退来源、KEY 留空可保存等回归。
+
 ## 0.9.13 · 安全与性能修复
 
 1. **安全**：`POST /cnb2api/start` 现在要求 `Content-Type: application/json`，挡住恶意网页的跨域盲发（CSRF）——否则一个不带 body 的简单 POST 就能把工作区拉起来、白烧核时。

@@ -15,6 +15,11 @@ function backend({ user = { id: 7, username: 'alice' }, repos = [], groups = [],
     if (path === '/user') {
       return tokenFails ? new Response('', { status: 401 }) : Response.json(user);
     }
+    if (path === '/user/token/introspect') {
+      return tokenFails
+        ? new Response('', { status: 401 })
+        : Response.json({ token_type: 'personal', scopes: ['repo-cnb-trigger:rw', 'account-engage:r'] });
+    }
     if (path === '/user/repos') return Response.json({ list: repos, hasMore: false });
     if (path === '/user/groups') return Response.json({ list: groups, hasMore: false });
     if (path === '/workspace/list') return Response.json({ list: workspaces, hasMore: false });
@@ -76,7 +81,8 @@ test('登录：令牌无效时 401 并说明怎么修', async () => {
   const reply = await post(mount()('/cnb2api/login/token'), { token: 'nk-bad' });
   assert.equal(reply.code, 401);
   assert.equal(reply.body.ok, false);
-  assert.match(reply.body.reason, /令牌无效|已过期/);
+  assert.match(reply.body.reason, /无效|过期|吊销/);
+  assert.equal(reply.body.kind, 'invalid');
 });
 
 test('登录：把 PROXY_KEY 当令牌填时立刻点明', async () => {

@@ -481,6 +481,32 @@ test('配置表单：巡检间隔低于下限时拦住并说明', () => {
   assert.match(JSON.stringify(tree), /不能小于 30 秒/);
 });
 
+test('配置表单：PROXY_KEY 留空也能保存（日志里有内置 KEY 时它只是兜底）', async () => {
+  const rt = runtime();
+  const { component, writes } = mount('dsh-cnb2api', {
+    React: rt.React,
+    formValue: {
+      accounts: [{ token: 'nk-a', repo: 'acme/gateway', proxyKey: '' }],
+      checkSeconds: 120, autoStart: true, locale: 'auto', models: 'deepseek-v4.1-flash',
+    },
+  });
+  const page = rt.render(component, { view: 'page' });
+  let tree = rt.render(page.type, page.props);
+  // 先动一下巡检间隔让 dirty=true（保存按钮本来要求有改动）
+  const intervalId = collect(tree, ['label'], rt)
+    .find((label) => label.kids.join('') === '巡检间隔（秒）').props.htmlFor;
+  collect(tree, ['input'], rt).find((node) => node.props.id === intervalId)
+    .props.onChange({ target: { value: '60' } });
+  tree = rt.render(page.type, page.props);
+  const save = collect(tree, ['button'], rt).find((node) => node.kids.join('') === '保存');
+  assert.equal(save.props.disabled, false, 'KEY 留空不该拦住保存');
+  await save.props.onClick();
+
+  assert.equal(writes.length, 1);
+  const byPath = Object.fromEntries(writes[0].map((op) => [op.path.join('.'), op.value]));
+  assert.equal(byPath.accounts[0].proxyKey, '');
+});
+
 test('配置表单：保存是一次原子写入，形状与 Config.accounts 一致', async () => {
   const rt = runtime();
   const { component, writes } = mount('dsh-cnb2api', { React: rt.React, formValue: SAMPLE });
@@ -522,7 +548,9 @@ test('配置表单：令牌始终遮住；PROXY_KEY 可切换成明文核对', (
   // 网关密钥行也有一个「显示」，按 id 排除掉，只数账号卡上的
   const reveals = nodesOf(flat(), ['button'])
     .filter((node) => (node.kids || []).join('') === '显示')
-    .filter((node) => node.props.id !== 'cnb2api-gwkey-toggle');
+    .filter((node) => node.props.id !== 'cnb2api-gwkey-toggle')
+    // 内置 KEY 的显示按钮按 id 排除：这里只数用户配置的 PROXY_KEY
+    .filter((node) => !/-builtinKey-toggle$/.test(String(node.props.id || '')));
   assert.equal(reveals.length, 2, '两个账号的 PROXY_KEY 旁都应有「显示」');
   reveals[0].props.onClick();
 

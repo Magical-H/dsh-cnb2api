@@ -51,6 +51,8 @@ window.__ModuleLoader__.load({
         credits: 'AI credits',
         coreHours: '核时',
         activeAccount: '当前',
+        keyFromLog: '密钥来自日志',
+        keyFromConfig: '密钥来自配置',
         usable: '可用',
         unusable: '不可用',
         cooling: '冷却',
@@ -95,12 +97,29 @@ window.__ModuleLoader__.load({
         removeNote: '保存后才会删掉',
         cancel: '取消',
         token: 'CNB 访问令牌',
-        tokenHint: 'CNB 头像 → 访问令牌，通常不以 sk- 开头；粘贴后点「验证并登录」',
+        tokenHint: 'CNB 右上角个人头像 → 个人设置 → 访问令牌，通常不以 sk- 开头；粘贴后点「验证并登录」',
         signIn: '验证并登录',
         signingIn: '验证中…',
         signedIn: '令牌可用 · 下面从列表里选组织与仓库',
         recheck: '重新验证',
         tokenRejected: '这个令牌不能用',
+        permBtn: '所需权限',
+        createTokenBtn: '去创建令牌',
+        tokenCreateHint: '到 CNB 右上角个人头像 → 个人设置 → 访问令牌创建，勾选下面两项必需权限。',
+        tokenCreateLink: '打开 CNB 访问令牌页面',
+        permTitle: '所需权限（必需两项，其余可选）',
+        permOk: '关键权限齐全，可以使用',
+        permMissing: '缺少关键权限，请勾选后重新验证',
+        permUnknown: '尚未验证令牌 · 下面是所需权限清单，验证后会显示每项是否具备',
+        permScope: '权限',
+        permAccess: '需要',
+        permWhat: '用途',
+        permWhy: '作用',
+        permRequired: '必需',
+        permOptional: '可选',
+        permHas: '已具备',
+        permLacks: '缺失',
+        permIntrospectUnsupported: '该令牌类型不支持权限查询，未能列出明细',
         org: '组织',
         orgHint: '列出令牌能访问的组织',
         pickOrg: '选择组织…',
@@ -114,8 +133,18 @@ window.__ModuleLoader__.load({
         running: '运行中',
 
         repo: '组织/仓库',
-        proxyKey: 'PROXY_KEY',
-        proxyKeyHint: '该仓库 .cnb.yml 里 env 的 PROXY_KEY，通常以 sk- 开头',
+        proxyKey: 'PROXY_KEY（用户配置）',
+        proxyKeyHint: '兜底密钥，可留空：工作区日志没有内置 KEY 时才用它。通常以 sk- 开头，来自该仓库 .cnb.yml 的 env',
+        builtinKey: '内置 KEY（日志提取）',
+        builtinKeyHint: '工作区启动时由 start.sh 打印到日志，与 URI 配对；网关转发优先用这把。为空表示日志里没有',
+        builtinKeyLoading: '读取中…',
+        builtinKeyNone: '（日志里没有内置 KEY，将使用用户配置的 KEY）',
+        keyVerifyUser: '验证用户 KEY',
+        keyVerifyBuiltin: '验证内置 KEY',
+        keyVerifyingUser: '验证中…',
+        keyVerifyingBuiltin: '验证中…',
+        keyUserOk: '用户 KEY 可用',
+        keyBuiltinOk: '内置 KEY 可用',
         more: '更多',
         collapse: '收起',
         expand: '展开',
@@ -141,7 +170,6 @@ window.__ModuleLoader__.load({
         loading: '读取配置中…',
         readonly: '这个 profile 不允许改写配置，只能在 cordis.patch.yml 里改。',
         needToken: '填写这个账号的 CNB 访问令牌',
-        needProxyKey: '填写这个仓库的 PROXY_KEY',
         dupRepo: '同一个仓库只能有一个账号',
         intervalMin: '巡检间隔不能小于 30 秒',
         general: '全局',
@@ -245,6 +273,8 @@ window.__ModuleLoader__.load({
         frozenHint: 'Pre-charged: already deducted, booked as used when the workspace stops — not refunded',
         coreHours: 'Core-hours',
         activeAccount: 'Now',
+        keyFromLog: 'Key from log',
+        keyFromConfig: 'Key from config',
         usable: 'Usable',
         unusable: 'Unusable',
         cooling: 'Cooling',
@@ -289,12 +319,29 @@ window.__ModuleLoader__.load({
         removeNote: 'removed on save',
         cancel: 'Cancel',
         token: 'CNB access token',
-        tokenHint: 'CNB avatar → Access tokens; normally not starting with sk-. Paste it, then Verify.',
+        tokenHint: 'CNB avatar (top right) → Personal settings → Access tokens; normally not starting with sk-. Paste it, then Verify.',
         signIn: 'Verify and sign in',
         signingIn: 'Verifying…',
         signedIn: 'Token works · pick an organisation and repository below',
         recheck: 'Verify again',
         tokenRejected: 'This token cannot be used',
+        permBtn: 'Required permissions',
+        createTokenBtn: 'Create token',
+        tokenCreateHint: 'Create one at CNB: avatar (top right) → Personal settings → Access tokens; tick the two required permissions below.',
+        tokenCreateLink: 'Open CNB access tokens',
+        permTitle: 'Required permissions (two required, rest optional)',
+        permOk: 'All required permissions present',
+        permMissing: 'Missing required permissions — tick them and verify again',
+        permUnknown: 'Token not verified yet · below are the required permissions; verification marks each as present or missing',
+        permScope: 'Scope',
+        permAccess: 'Need',
+        permWhat: 'Name',
+        permWhy: 'Purpose',
+        permRequired: 'Required',
+        permOptional: 'Optional',
+        permHas: 'Present',
+        permLacks: 'Missing',
+        permIntrospectUnsupported: 'This token type does not support introspection; no details available',
         org: 'Organisation',
         orgHint: 'Organisations this token can reach',
         pickOrg: 'Choose an organisation…',
@@ -308,8 +355,18 @@ window.__ModuleLoader__.load({
         running: 'running',
 
         repo: 'Org/repo',
-        proxyKey: 'PROXY_KEY',
-        proxyKeyHint: 'env PROXY_KEY of that repository\u2019s .cnb.yml; normally starts with sk-',
+        proxyKey: 'PROXY_KEY (configured)',
+        proxyKeyHint: 'Fallback key, optional: only used when the workspace log has no built-in key. Normally starts with sk-, from that repository\u2019s .cnb.yml env',
+        builtinKey: 'Built-in key (from log)',
+        builtinKeyHint: 'Printed by start.sh on boot and paired with the URI; the gateway prefers this key. Empty means the log has none',
+        builtinKeyLoading: 'Loading…',
+        builtinKeyNone: '(no built-in key in the log; the configured key will be used)',
+        keyVerifyUser: 'Verify configured key',
+        keyVerifyBuiltin: 'Verify built-in key',
+        keyVerifyingUser: 'Verifying…',
+        keyVerifyingBuiltin: 'Verifying…',
+        keyUserOk: 'Configured key works',
+        keyBuiltinOk: 'Built-in key works',
         more: 'More',
         collapse: 'Collapse',
         expand: 'Expand',
@@ -335,7 +392,6 @@ window.__ModuleLoader__.load({
         loading: 'Loading configuration…',
         readonly: 'This profile does not allow configuration writes; edit cordis.patch.yml instead.',
         needToken: 'Fill in this account\u2019s CNB access token',
-        needProxyKey: 'Fill in this repository\u2019s PROXY_KEY',
         dupRepo: 'One account per repository',
         intervalMin: 'The check interval cannot be less than 30 seconds',
         general: 'General',
@@ -429,6 +485,29 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------- styles
 
     /**
+     * 插件实际使用的权限清单（与 lib/cnb.mjs 的 SCOPES 一致）。
+     * 未验证令牌时用它在权限面板里显示灰色问号——让用户任何时候都能点开查看所需权限。
+     * what/why 由后端 scopeCheck 覆盖；这里只作占位文案的 id，细节由 locale 提供。
+     */
+    const PERMISSION_LIST = [
+      { scope: 'repo-cnb-trigger', access: 'rw', required: true, key: 'trigger' },
+      { scope: 'account-profile', access: 'r', required: false, key: 'profile' },
+      { scope: 'account-engage', access: 'rw', required: true, key: 'engage' },
+      { scope: 'group-resource', access: 'r', required: false, key: 'resource' },
+    ];
+    /** 未验证时权限清单的用途说明（按 key 取，中英各一份）。 */
+    const PERM_WHAT = {
+      zh: {
+        trigger: '读写构建触发', profile: '读个人资料',
+        engage: '读写工作区', resource: '读组织额度',
+      },
+      en: {
+        trigger: 'Build trigger (r/w)', profile: 'Read profile',
+        engage: 'Workspaces (r/w)', resource: 'Organisation quota',
+      },
+    };
+
+    /**
      * Theme tokens only, so a renamed token degrades the look but never breaks
      * rendering. Sizes follow the host's settings pages: 28px controls,
      * 32px inputs, 12/13px type.
@@ -446,6 +525,25 @@ window.__ModuleLoader__.load({
 .cnb2api-hint { font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-quaternary); }
 .cnb2api-hint[data-bad="true"] { color: var(--dsw-alias-label-error); }
 .cnb2api-hint[data-ok="true"] { color: var(--dsw-alias-state-success-primary); }
+/* 令牌权限详情面板：绿√红×逐项列出权限，缺关键权限时整块标红 */
+.cnb2api-perm {
+  margin-top: 8px; padding: 8px 10px; border-radius: 6px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-container);
+}
+.cnb2api-perm-head { font-size: 12px; font-weight: 600; margin-bottom: 6px; color: var(--dsw-alias-state-success-primary); }
+.cnb2api-perm-head[data-ok="false"] { color: var(--dsw-alias-label-error); }
+.cnb2api-perm-head:not([data-ok]) { color: var(--dsw-alias-label-tertiary); }
+/* 未验证：灰色问号 */
+.cnb2api-perm-table tr[data-has="unknown"] td { color: var(--dsw-alias-label-tertiary); }
+.cnb2api-perm-table tr[data-has="unknown"] .cnb2api-perm-mark { color: var(--dsw-alias-label-tertiary); }
+.cnb2api-perm-table { width: 100%; border-collapse: collapse; font-size: 11px; line-height: 1.5; }
+.cnb2api-perm-table th { text-align: left; font-weight: 600; color: var(--dsw-alias-label-tertiary); padding: 3px 4px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
+.cnb2api-perm-table td { padding: 3px 4px; color: var(--dsw-alias-label-secondary); vertical-align: top; border-bottom: 0.5px solid var(--dsw-alias-border-l3); }
+.cnb2api-perm-table tr[data-has="false"] td { color: var(--dsw-alias-label-error); }
+.cnb2api-perm-mark { width: 16px; text-align: center; font-weight: 700; }
+.cnb2api-perm-table tr[data-has="true"] .cnb2api-perm-mark { color: var(--dsw-alias-state-success-primary); }
+.cnb2api-perm .cnb2api-hint { margin-top: 6px; }
 .cnb2api-note { margin: 0; font-size: 13px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
 .cnb2api-note[data-tone="error"] { color: var(--dsw-alias-label-error); }
 .cnb2api-note[data-tone="ok"] { color: var(--dsw-alias-state-success-primary); }
@@ -468,6 +566,10 @@ window.__ModuleLoader__.load({
 .cnb2api-btn-icon { width: 24px; height: 24px; padding: 0; color: var(--dsw-alias-label-tertiary); }
 .cnb2api-btn-icon:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }
 .cnb2api-icon { font-size: 14px; line-height: 1; }
+/* 标题行右侧的小按钮（所需的权限 / 去创建令牌） */
+.cnb2api-btn-tiny { height: 20px; padding: 0 6px; font-size: 11px; line-height: 1; text-decoration: none; }
+.cnb2api-label-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cnb2api-label-row .cnb2api-label { flex: 1; min-width: 0; }
 
 .cnb2api-card[data-collapsed="true"] > :not(.cnb2api-cardhead) { display: none; }
 .cnb2api-card[data-collapsed="true"] { gap: 0; }
@@ -993,6 +1095,10 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
         // 而且球面要的是「哪个能用」，不是排查细节。
         !compact && account.detail ? h('div', { className: 'cnb2api-detail' }, account.detail) : null,
         compact ? null : h('div', { className: 'cnb2api-detail' }, t.state[account.state] || account.state),
+        // 密钥来源：日志自动提取（与 URI 配对）还是用户手填的兜底值，排障时一眼看清
+        compact || !account.keySource ? null
+          : h('div', { className: 'cnb2api-detail' },
+            account.keySource === 'log' ? t.panel.keyFromLog : t.panel.keyFromConfig),
         account.note ? h('p', { className: 'cnb2api-note' }, account.note) : null,
         // 唯一可用且余额低于 10% 时说一句：不然用户会在不知情时撞上额度用尽
         // 宿主渲染好的自定义文案优先；没配就用界面内置的默认句子。
@@ -1250,12 +1356,13 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
           token: !row.token.trim(),
           repoEmpty: !repo,
           repoDup: !!repo && (counts.get(repo) || 0) > 1,
-          proxyKey: !row.proxyKey.trim(),
+          // PROXY_KEY 允许留空：网关优先用日志里与 URI 配对的密钥，
+          // 用户填的只是日志没有时的兜底。留空不构成保存阻碍。
         };
       });
     }
 
-    const anyBad = (problems) => problems.some((p) => p.token || p.repoEmpty || p.repoDup || p.proxyKey);
+    const anyBad = (problems) => problems.some((p) => p.token || p.repoEmpty || p.repoDup);
 
     /** Serialize drafts into the shape `Config.accounts` accepts. */
     function toAccounts(rows) {
@@ -1356,13 +1463,20 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
       const [more, setMore] = useState(false);
       const [confirming, setConfirming] = useState(false);
       // Login progress: idle → checking → ready (or failed with a message).
-      const [auth, setAuth] = useState({ phase: row.repo ? 'ready' : 'idle', message: null, username: null });
+      const [auth, setAuth] = useState({ phase: row.repo ? 'ready' : 'idle', message: null, username: null, scopeCheck: null, tokenType: null });
+      // 权限详情面板：验证有结果后弹出，用户可手动收起/展开
+      const [permOpen, setPermOpen] = useState(false);
       const [orgs, setOrgs] = useState([]);
       const [repos, setRepos] = useState([]);
       const [busy, setBusy] = useState(null);
       const [showKey, setShowKey] = useState(false);
-      // PROXY_KEY 的验证结果：密钥填错在别处不会暴露，只能靠"问一次网关"
-      const [keyCheck, setKeyCheck] = useState({ phase: 'idle', message: null });
+      const [showBuiltinKey, setShowBuiltinKey] = useState(false);
+      // 两把 KEY 各自验证：用户填的 vs 日志提取的内置 KEY
+      const [userKeyCheck, setUserKeyCheck] = useState({ phase: 'idle', message: null });
+      const [builtinKeyCheck, setBuiltinKeyCheck] = useState({ phase: 'idle', message: null });
+      // 内置 KEY（从日志读取，只读显示）
+      const [builtinKey, setBuiltinKey] = useState(null);
+      const [builtinKeyLoaded, setBuiltinKeyLoaded] = useState(false);
 
       // Any edit withdraws the pending removal.
       useEffect(() => { setConfirming(false); }, [row.token, row.repo, row.proxyKey]);
@@ -1372,21 +1486,29 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
       /** Step 1: prove the token, then load the organisations it can reach. */
       const signIn = async () => {
         setBusy('token');
-        setAuth({ phase: 'checking', message: null, username: null });
+        setAuth({ phase: 'checking', message: null, username: null, scopeCheck: null, tokenType: null });
+        setPermOpen(false);
         try {
           const { ok, body } = await postJson('/cnb2api/login/token', { token: row.token.trim() });
           if (!ok) {
-            setAuth({ phase: 'failed', message: body.reason || t.form.tokenRejected, username: null });
+            setAuth({ phase: 'failed', message: body.reason || t.form.tokenRejected, username: null, scopeCheck: null, tokenType: null });
             setOrgs([]);
             setRepos([]);
             return;
           }
-          setAuth({ phase: 'ready', message: null, username: body.username });
+          const check = body.scopeCheck || null;
+          setAuth({
+            phase: 'ready', message: null, username: body.username,
+            scopeCheck: check, tokenType: body.tokenType || null,
+          });
+          // 仅在缺关键权限时自动弹出权限表；正常时不打扰
+          if (check && !check.valid) setPermOpen(true);
+          else setPermOpen(false);
           setOrgs(normalizeOrgs(body));
           // A repo already saved is kept; its org list just needs to include it.
           if (row.repo) await loadRepos(org);
         } catch (error) {
-          setAuth({ phase: 'failed', message: String(error?.message || error), username: null });
+          setAuth({ phase: 'failed', message: String(error?.message || error), username: null, scopeCheck: null, tokenType: null });
         } finally {
           setBusy(null);
         }
@@ -1408,6 +1530,81 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
           setBusy(null);
         }
       };
+
+      /**
+       * 令牌权限详情面板：绿√/红×逐项列出权限与作用，并引导去 CNB 创建/勾选。
+       * introspect 不支持（平台令牌）时 scopes 为 null，只显示一句说明。
+       */
+      const permPanel = () => {
+        const check = auth.scopeCheck;
+        const verified = !!check;
+        // 已验证用后端逐项结论；未验证用静态清单 + 灰色问号（未知）
+        const locale = (t === ZH ? 'zh' : 'en');
+        const items = verified
+          ? check.items.map((item) => {
+            const meta = PERMISSION_LIST.find((p) => p.scope === item.scope);
+            return { ...item, what: meta ? PERM_WHAT[locale][meta.key] : item.what };
+          })
+          : PERMISSION_LIST.map((p) => ({
+            scope: p.scope, access: p.access, required: p.required,
+            has: null,
+            what: PERM_WHAT[locale][p.key],
+            why: '', without: '',
+          }));
+        return h('div', { className: 'cnb2api-perm' },
+          h('div', {
+            className: 'cnb2api-perm-head',
+            'data-ok': verified ? (check.valid ? 'true' : 'false') : undefined,
+          },
+            !verified ? `? ${t.form.permUnknown}`
+              : check.valid ? `✓ ${t.form.permOk}` : `✗ ${t.form.permMissing}`),
+          h('table', { className: 'cnb2api-perm-table' },
+            h('thead', null, h('tr', null,
+              h('th', null, ''),
+              h('th', null, t.form.permScope),
+              h('th', null, t.form.permAccess),
+              h('th', null, t.form.permWhat),
+              h('th', null, t.form.permWhy))),
+            h('tbody', null, items.map((item) => h('tr', {
+              key: `${item.scope}:${item.access}`,
+              'data-has': item.has === null ? 'unknown' : (item.has ? 'true' : 'false'),
+            },
+              h('td', { className: 'cnb2api-perm-mark' },
+                item.has === null ? '?' : (item.has ? '✓' : '✗')),
+              h('td', null, item.scope),
+              h('td', null, `${item.access} · ${item.required ? t.form.permRequired : t.form.permOptional}`),
+              h('td', null, item.what),
+              h('td', null, item.has === null ? '' : (item.has ? item.why : item.without)))))),
+          h('p', { className: 'cnb2api-hint' }, t.form.tokenCreateHint),
+          h('a', {
+            className: 'cnb2api-btn',
+            href: 'https://cnb.cool/profile/token',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          }, t.form.tokenCreateLink));
+      };
+
+      /** 读取日志里提取的内置 KEY，供只读输入框显示（用户点验证或令牌验证后调用）。 */
+      const loadBuiltinKey = async () => {
+        if (!row.token.trim() || !row.repo.trim()) return;
+        setBuiltinKeyLoaded(false);
+        try {
+          const { ok, body } = await postJson('/cnb2api/login/builtin-key', {
+            token: row.token.trim(), repo: row.repo.trim(),
+          });
+          setBuiltinKey(ok ? (body.builtinKey || null) : null);
+        } catch {
+          setBuiltinKey(null);
+        } finally {
+          setBuiltinKeyLoaded(true);
+        }
+      };
+
+      // 令牌/仓库就绪后自动读取内置 KEY（只读显示用）
+      useEffect(() => {
+        if (row.token.trim() && row.repo.trim()) loadBuiltinKey();
+        else { setBuiltinKey(null); setBuiltinKeyLoaded(false); }
+      }, [row.token, row.repo]);
 
       const signedIn = auth.phase === 'ready';
       // 已保存的账号一进来就是「已登录」态，但还没拉过组织列表；
@@ -1466,7 +1663,21 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
 
         // ---- step 1: token ----
         h('div', { className: 'cnb2api-field' },
-          h('label', { className: 'cnb2api-label', htmlFor: id('token') }, t.form.token),
+          h('div', { className: 'cnb2api-label-row' },
+            h('label', { className: 'cnb2api-label', htmlFor: id('token') }, t.form.token),
+            h('button', {
+              type: 'button',
+              className: 'cnb2api-btn cnb2api-btn-tiny',
+              'data-v': 'outline',
+              'aria-expanded': permOpen ? 'true' : 'false',
+              onClick: () => setPermOpen((v) => !v),
+            }, t.form.permBtn),
+            h('a', {
+              className: 'cnb2api-btn cnb2api-btn-tiny',
+              href: 'https://cnb.cool/profile/token',
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            }, t.form.createTokenBtn)),
           h('span', { className: 'cnb2api-secret' },
             h('input', {
               id: id('token'),
@@ -1480,8 +1691,9 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
               'aria-invalid': problem.token || auth.phase === 'failed' ? 'true' : undefined,
               onChange: (event) => {
                 onChange({ token: event.target.value });
-                // 令牌一改，之前的组织/仓库就不再可信
-                setAuth({ phase: 'idle', message: null, username: null });
+                // 令牌一改，之前的组织/仓库与权限结论就不再可信
+                setAuth({ phase: 'idle', message: null, username: null, scopeCheck: null, tokenType: null });
+                setPermOpen(false);
                 setOrgs([]);
                 setRepos([]);
               },
@@ -1504,6 +1716,10 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
               : signedIn
                 ? t.form.signedIn
                 : t.form.tokenHint)),
+        // 「所需权限」任何时候都能点开查看；未验证时显示灰色问号清单
+        permOpen
+          ? permPanel()
+          : null,
 
         // ---- step 2: organisation ----
         signedIn
@@ -1552,7 +1768,7 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
           })
           : null,
 
-        // ---- step 4: the repository's own key ----
+        // ---- step 4a: the repository's configured (fallback) key ----
         signedIn && org
           ? h('div', { className: 'cnb2api-field' },
             h('label', { className: 'cnb2api-label', htmlFor: id('proxyKey') }, t.form.proxyKey),
@@ -1566,7 +1782,6 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
                 disabled,
                 spellCheck: false,
                 autoComplete: 'off',
-                'aria-invalid': problem.proxyKey ? 'true' : undefined,
                 onChange: (event) => onChange({ proxyKey: event.target.value }),
               }),
               h('button', {
@@ -1574,36 +1789,87 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
                 className: 'cnb2api-btn',
                 disabled,
                 'aria-pressed': showKey ? 'true' : 'false',
-                // 40 位密钥靠肉眼核对是不可能的，给一个揭示开关
                 onClick: () => setShowKey((prev) => !prev),
               }, showKey ? t.form.hide : t.form.show),
               h('button', {
                 type: 'button',
                 className: 'cnb2api-btn',
                 'data-v': 'outline',
-                disabled: disabled || keyCheck.phase === 'checking' || !row.proxyKey.trim(),
+                disabled: disabled || userKeyCheck.phase === 'checking' || !row.proxyKey.trim(),
                 onClick: async () => {
-                  setKeyCheck({ phase: 'checking', message: null });
+                  setUserKeyCheck({ phase: 'checking', message: null });
                   try {
                     const { body } = await postJson('/cnb2api/login/proxy-key', {
-                      token: row.token.trim(), repo: row.repo.trim(), proxyKey: row.proxyKey.trim(),
+                      token: row.token.trim(), repo: row.repo.trim(), proxyKey: row.proxyKey.trim(), which: 'user',
                     });
-                    setKeyCheck(body.ok
-                      ? { phase: 'ok', message: t.form.keyOk }
+                    setUserKeyCheck(body.ok
+                      ? { phase: 'ok', message: t.form.keyUserOk }
                       : { phase: 'failed', message: body.reason || t.form.keyBad });
                   } catch (error) {
-                    setKeyCheck({ phase: 'failed', message: String(error?.message || error) });
+                    setUserKeyCheck({ phase: 'failed', message: String(error?.message || error) });
                   }
                 },
-              }, keyCheck.phase === 'checking' ? t.form.keyChecking : t.form.keyCheck)),
+              }, userKeyCheck.phase === 'checking' ? t.form.keyVerifyingUser : t.form.keyVerifyUser)),
             h('span', {
               className: 'cnb2api-hint',
-              'data-bad': problem.proxyKey || keyCheck.phase === 'failed' ? 'true' : undefined,
-              'data-ok': keyCheck.phase === 'ok' ? 'true' : undefined,
+              'data-bad': userKeyCheck.phase === 'failed' ? 'true' : undefined,
+              'data-ok': userKeyCheck.phase === 'ok' ? 'true' : undefined,
             },
-            keyCheck.phase === 'ok' || keyCheck.phase === 'failed'
-              ? keyCheck.message
-              : problem.proxyKey ? t.form.needProxyKey : t.form.proxyKeyHint))
+            userKeyCheck.phase === 'ok' || userKeyCheck.phase === 'failed'
+              ? userKeyCheck.message
+              : t.form.proxyKeyHint))
+          : null,
+
+        // ---- step 4b: built-in key extracted from the workspace log (read-only) ----
+        signedIn && org
+          ? h('div', { className: 'cnb2api-field' },
+            h('label', { className: 'cnb2api-label' }, t.form.builtinKey),
+            h('span', { className: 'cnb2api-secret' },
+              h('input', {
+                className: 'cnb2api-input',
+                type: showBuiltinKey ? 'text' : 'password',
+                value: builtinKey || '',
+                placeholder: builtinKeyLoaded ? t.form.builtinKeyNone : t.form.builtinKeyLoading,
+                readOnly: true,
+                disabled: disabled || !builtinKey,
+                spellCheck: false,
+                autoComplete: 'off',
+              }),
+              h('button', {
+                id: id('builtinKey-toggle'),
+                type: 'button',
+                className: 'cnb2api-btn',
+                disabled: disabled || !builtinKey,
+                'aria-pressed': showBuiltinKey ? 'true' : 'false',
+                onClick: () => setShowBuiltinKey((prev) => !prev),
+              }, showBuiltinKey ? t.form.hide : t.form.show),
+              h('button', {
+                type: 'button',
+                className: 'cnb2api-btn',
+                'data-v': 'outline',
+                disabled: disabled || builtinKeyCheck.phase === 'checking' || !builtinKey,
+                onClick: async () => {
+                  setBuiltinKeyCheck({ phase: 'checking', message: null });
+                  try {
+                    const { body } = await postJson('/cnb2api/login/proxy-key', {
+                      token: row.token.trim(), repo: row.repo.trim(), which: 'builtin',
+                    });
+                    setBuiltinKeyCheck(body.ok
+                      ? { phase: 'ok', message: t.form.keyBuiltinOk }
+                      : { phase: 'failed', message: body.reason || t.form.keyBad });
+                  } catch (error) {
+                    setBuiltinKeyCheck({ phase: 'failed', message: String(error?.message || error) });
+                  }
+                },
+              }, builtinKeyCheck.phase === 'checking' ? t.form.keyVerifyingBuiltin : t.form.keyVerifyBuiltin)),
+            h('span', {
+              className: 'cnb2api-hint',
+              'data-bad': builtinKeyCheck.phase === 'failed' ? 'true' : undefined,
+              'data-ok': builtinKeyCheck.phase === 'ok' ? 'true' : undefined,
+            },
+            builtinKeyCheck.phase === 'ok' || builtinKeyCheck.phase === 'failed'
+              ? builtinKeyCheck.message
+              : t.form.builtinKeyHint))
           : null,
 
         signedIn

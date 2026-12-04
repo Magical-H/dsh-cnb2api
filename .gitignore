@@ -1,3 +1,10 @@
 node_modules/
 .DS_Store
 *.log
+
+# 项目级 Git PAT 凭证目录（勿提交）
+.git-credentials.local/
+
+# 本地构建产物（供安装，勿提交）
+dist/
+*.tgz

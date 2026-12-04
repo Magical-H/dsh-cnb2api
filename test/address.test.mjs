@@ -1,7 +1,7 @@
 // 地址与仓库：纯字符串变换。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fillPort, findGatewayUrl, findGatewayUrlInLog, hostOf, maskHost, maskUrl, parseRepo } from '../lib/address.mjs';
+import { fillPort, findGatewayUrl, findGatewayUrlInLog, findPairInStageLog, findProxyKeyInLog, hostOf, maskHost, maskUrl, parseRepo } from '../lib/address.mjs';
 
 test('模板端口会被替换成真实端口', () => {
   assert.equal(fillPort('https://abc-{{port}}.cnb.run', 9001), 'https://abc-9001.cnb.run');
@@ -95,4 +95,37 @@ test('日志地址解析边界：PROXY_URI 带路径/尾字符时不污染基址
 test('fillPort 端口缺省时不写出 undefined 主机名', () => {
   assert.equal(fillPort('https://x-{{port}}.cnb.run'), 'https://x-{{port}}.cnb.run');
   assert.equal(fillPort('https://x-{{port}}.cnb.run', 9001), 'https://x-9001.cnb.run');
+});
+
+test('从日志里取与最后一条 PROXY_URI 配对的 PROXY_KEY', () => {
+  const log = [
+    'PROXY_KEY=oldkey111',
+    'PROXY_URI=https://old-9001.cnb.run',
+    '===== restart =====',
+    'PROXY_KEY=sk-newkey222',
+    'PROXY_URI=https://new-9001.cnb.run',
+  ].join('\n');
+  // 取最后 URI 之前最近的那条 KEY，不能拿第一组的旧 KEY
+  assert.equal(findProxyKeyInLog(log), 'sk-newkey222');
+  assert.equal(findGatewayUrlInLog(log, 9001), 'https://new-9001.cnb.run');
+});
+
+test('日志没有 KEY 行时返回 null；KEY 在 URI 之后也不算配对', () => {
+  assert.equal(findProxyKeyInLog('PROXY_URI=https://x-9001.cnb.run'), null);
+  // KEY 出现在 URI 之后（异常顺序）：不算这一组的 KEY
+  assert.equal(findProxyKeyInLog('PROXY_URI=https://x-9001.cnb.run\nPROXY_KEY=late'), null);
+  assert.equal(findProxyKeyInLog(''), null);
+});
+
+test('stage 日志行数组同时取到配对的 URI 与 KEY', () => {
+  const content = [
+    'PROXY_KEY=35f451dcdeadbeef',
+    '===== proxy self-check: health OK =====',
+    'PROXY_URI=https://ray4yl0f2q-{{port}}.cnb.run',
+  ];
+  assert.deepEqual(findPairInStageLog(content, 9001), {
+    url: 'https://ray4yl0f2q-9001.cnb.run',
+    key: '35f451dcdeadbeef',
+  });
+  assert.deepEqual(findPairInStageLog([], 9001), { url: null, key: null });
 });

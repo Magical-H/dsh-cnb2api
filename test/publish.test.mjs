@@ -46,6 +46,17 @@ test('路由配置：说 OpenAI 协议、基址、密钥引用、模型清单', 
   assert.deepEqual(profile.models.map((row) => row.id), ['m1', 'm2']);
 });
 
+test('路由配置：每个模型声明图片输入与推理档位', () => {
+  const profile = routeProfile({ baseURL: 'http://x/v1', models: ['m1', 'm2'] });
+  for (const row of profile.models) {
+    assert.deepEqual(row.input, ['text', 'image']);
+    assert.deepEqual(row.reasoningEfforts, { off: null, low: 'low', medium: 'medium', high: 'high' });
+  }
+  // 每个模型独立副本，改一个不影响另一个
+  profile.models[0].input.push('audio');
+  assert.deepEqual(profile.models[1].input, ['text', 'image']);
+});
+
 test('路由配置：不写容量，让 pi-ai 的 1M/128k 缺省生效', () => {
   // 自己填 128000 会把 DSH 的压缩阈值压到 54272（窗口 − 输出 − 65536），
   // 稍长的会话就开始压缩；pi-ai 缺省给的阈值是 800000，实际上不会触发。
