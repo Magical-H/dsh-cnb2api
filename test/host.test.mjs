@@ -44,7 +44,7 @@ function mount(initial) {
   let parsed = plugin.Config({ gatewayPort: 0, autoPublish: false, ...initial });
   const config = {};
   // gatewayPort: 0 让内核分配端口，测试之间不会抢固定端口
-  for (const key of ['accounts', 'apiBase', 'branch', 'port', 'checkSeconds', 'autoStart', 'locale', 'models',
+  for (const key of ['accounts', 'apiBase', 'branch', 'port', 'checkSeconds', 'autoStart', 'selectedRepo', 'locale', 'models',
     'gatewayHost', 'gatewayPort', 'gatewayKey', 'autoPublish',
     'lowCreditPercent', 'creditFloorPercent', 'lowCreditMessage',
     'webdavUrl', 'webdavUser', 'webdavPassword', 'autoBackup']) {

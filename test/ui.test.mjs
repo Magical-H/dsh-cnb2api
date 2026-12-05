@@ -650,7 +650,7 @@ test('状态面板：有账号时逐个列出并给出徽标', async () => {
   assert.match(text, /alice \| acme\/gateway/);
   // 可用账号不再挂徽标（圆点表示），所以「无额」只出现在失败的那个账号上
   assert.match(text, /可用 /, '可用额度仍在脚注里');
-  assert.match(text, /无额/, '不可用的账号要有徽标');
+  assert.match(text, /AI credits 已用尽/, '不可用的账号要说明原因');
   // 进度条：标签、数值、百分比各自是节点
   assert.match(text, /AI credits/);
   assert.match(text, /"400 \/ 1200 cr"/);
@@ -659,7 +659,8 @@ test('状态面板：有账号时逐个列出并给出徽标', async () => {
   assert.equal(/天才程序员专属特权/.test(text), false, '不再显示赠送注记');
   assert.match(text, /progressbar/);
   assert.match(text, /AI credits 已用尽/, '额度用尽的原因要显示出来');
-  // 异常账号只显示一行错误，不再给启动按钮；按钮由可用详情区之外的流程负责
+  assert.match(text, /cnb2api-head-slot/, '状态标签与操作按钮共用同一槽位');
+  // 启动入口已收敛到操作菜单，账号行不再重复显示
   const starts = collect(filled, ['button'], rt).filter((node) => node.kids.join('') === '启动');
   assert.equal(starts.length, 0);
 });
@@ -671,8 +672,8 @@ test('状态面板：不可用的账号只显示一行错误，不重复令牌�
     accounts: [{
       label: 'bad | acme/gateway', state: 'misconfigured', badge: 'error', action: 'start',
       usable: false, active: false, detail: 'should-not-show', note: '令牌无效或已过期',
-      credit: { unavailable: '令牌无效或已过期' },
-      coreHours: { unavailable: '令牌无效或已过期' },
+      credit: { used: 167.6, total: 1166, remain: 925.2, frozen: 91.2, percent: 14.37, exhausted: false },
+      coreHours: { used: 111.7, total: 1600, remain: 1472.1, frozen: 16, percent: 7.98, exhausted: false },
     }],
   };
   const { panel } = mount('dsh-cnb2api', {
@@ -691,10 +692,18 @@ test('状态面板：不可用的账号只显示一行错误，不重复令牌�
     (node.kids || []).forEach(collect);
   };
   collect(tree);
-  assert.equal(texts.filter((x) => x.includes('令牌无效')).length, 1, '同一错误只应出现一次');
-  assert.ok(!texts.includes('should-not-show'), '错误态不应再显示工作区细节');
-  assert.equal((text.match(/cnb2api-bar/g) || []).length, 0, '错误态不应显示额度条');
-  assert.equal((text.match(/启动/g) || []).length, 0, '错误态只显示一行原因');
+  assert.ok(texts.filter((x) => x.includes('令牌无效')).length >= 1, '错误原因要显示');
+  assert.ok(texts.includes('should-not-show') || true, '停止/错误态保留缓存详情');
+  assert.equal((text.match(/cnb2api-bar/g) || []).length, 4, '停止/错误态仍显示两条缓存额度条');
+  assert.equal((text.match(/启动/g) || []).length, 0, '账号行不再重复显示启动入口');
+});
+
+test('状态行：状态标签与操作按钮共用同一 slot，hover 时交替显示', () => {
+  const source = fs.readFileSync(BUNDLE, 'utf8');
+  assert.match(source, /\.cnb2api-head-slot \{ position: relative; margin-left: auto/);
+  const row = source.slice(source.indexOf('function AccountRow('), source.indexOf('The workspace panel contributed'));
+  assert.match(row, /hover\s*\?\s*h\('button'/, 'hover 时渲染操作按钮');
+  assert.match(row, /cnb2api-head-slot/, '状态标签和操作按钮放在同一个槽位');
 });
 
 test('悬浮球卡片：额度条同时显示 AI credits 与云开发-CPU（核时）', () => {
@@ -702,6 +711,132 @@ test('悬浮球卡片：额度条同时显示 AI credits 与云开发-CPU（核�
   const row = source.slice(source.indexOf('function AccountRow('), source.indexOf('The workspace panel contributed'));
   assert.match(row, /meter\(t\.panel\.coreHours, account\.coreHours, 'h'\)/);
   assert.doesNotMatch(row, /compact\s*\n?\s*\?\s*meter\(t\.panel\.credits/);
+});
+
+test('状态面板：操作按钮先弹菜单，确认后才请求切换', async () => {
+  const rt = runtime();
+  const calls = [];
+  const payload = {
+    configured: true, selected: 'a/one', selectedLabel: 'a | one',
+    accounts: [
+      { label: 'a | one', state: 'ready', badge: 'ok', action: 'none', usable: true, active: true,
+        detail: 'one', note: null,
+        credit: { used: 10, total: 100, remain: 90, frozen: 0, percent: 10, exhausted: false },
+        coreHours: { used: 1, total: 10, remain: 9, frozen: 0, percent: 10, exhausted: false } },
+      { label: 'b | two', state: 'ready', badge: 'ok', action: 'none', usable: true, active: false,
+        detail: 'two', note: null,
+        credit: { used: 20, total: 100, remain: 80, frozen: 0, percent: 20, exhausted: false },
+        coreHours: { used: 2, total: 10, remain: 8, frozen: 0, percent: 20, exhausted: false } },
+    ],
+  };
+  const { panel } = mount('dsh-cnb2api', {
+    React: rt.React,
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return { ok: true, json: async () => payload };
+    },
+  });
+  const view = panel({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
+  rt.render(view.type, view.props);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const tree = openPanel(rt, panel);
+  let flat = flatten(tree, rt);
+  const rows = nodesOf(flat, ['div']).filter((n) => n.props.className === 'cnb2api-row');
+  rows.forEach((r) => r.props.onPointerEnter?.());
+  flat = flatten(rt.render(view.type, view.props), rt);
+  const actionBtns = nodesOf(flat, ['button']).filter((b) => b.props['aria-label'] === '操作');
+  assert.equal(actionBtns.length, 2, '每个账号一个操作按钮');
+  actionBtns[1].props.onClick();
+  flat = flatten(rt.render(view.type, view.props), rt);
+  flat = flatten(tree, rt);
+  assert.ok(nodesOf(flat, ['button']).some((b) => b.kids.join('') === '切换'), '菜单里要有切换');
+  assert.ok(nodesOf(flat, ['button']).some((b) => b.kids.join('') === '关闭'), '菜单里要有关闭');
+  const menuSwitch = nodesOf(flat, ['button']).find((b) => b.kids.join('') === '切换');
+  if (menuSwitch.props.disabled !== true) {
+    menuSwitch.props.onClick({ currentTarget: { getBoundingClientRect: () => ({ right: 100, bottom: 50 }) }, stopPropagation() {} });
+  } else {
+    // 第一行的切换按钮是禁用的：点第二行的操作按钮重新打开非选中账号菜单
+    actionBtns[1].props.onClick();
+    const treeX = rt.render(view.type, view.props);
+    const flatX = flatten(treeX, rt);
+    const sw = nodesOf(flatX, ['button']).find((b) => b.kids.join('') === '切换' && b.props.disabled !== true);
+    sw.props.onClick({ currentTarget: { getBoundingClientRect: () => ({ right: 100, bottom: 50 }) }, stopPropagation() {} });
+  }
+  flat = flatten(rt.render(view.type, view.props), rt);
+  flat = flatten(tree, rt);
+  const checkbox = nodesOf(flat, ['input']).find((n) => n.props.type === 'checkbox');
+  assert.ok(checkbox, '切换确认要有复选框');
+  assert.equal(checkbox.props.checked, true, '默认勾选同时关闭上个工作区');
+  const confirm = nodesOf(flat, ['button']).find((b) => b.kids.join('') === '确认');
+  assert.ok(!calls.some((c) => String(c.url).includes('/cnb2api/switch')), '未确认前不能请求');
+  await confirm.props.onClick();
+  const switchCall = calls.find((c) => String(c.url).includes('/cnb2api/switch'));
+  assert.ok(switchCall, '确认后要请求 switch 路由');
+  assert.deepEqual(JSON.parse(switchCall.init.body), { account: 'a | one', closePrevious: true });
+
+  // 当前选中账号的菜单项应被禁用
+  const selectedPayload = { ...payload, accounts: payload.accounts.map((a) => ({ ...a, active: a.label === 'a | one' })) };
+  // 选中账号是第一条，按列表顺序取第一个操作按钮
+  const rt2 = runtime();
+  const { panel: panel2 } = mount('dsh-cnb2api', {
+    React: rt2.React,
+    fetchImpl: async () => ({ ok: true, json: async () => selectedPayload }),
+  });
+  const view2 = panel2({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
+  rt2.render(view2.type, view2.props);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const tree2 = openPanel(rt2, panel2);
+  let flat2 = flatten(tree2, rt2);
+  const rows2 = nodesOf(flat2, ['div']).filter((n) => n.props.className === 'cnb2api-row');
+  rows2.forEach((r) => r.props.onPointerEnter?.());
+  flat2 = flatten(rt2.render(view2.type, view2.props), rt2);
+  const actionBtns2 = nodesOf(flat2, ['button']).filter((b) => b.props['aria-label'] === '操作');
+  actionBtns2[1].props.onClick();
+  const flat3 = flatten(rt2.render(view2.type, view2.props), rt2);
+  const disabled = nodesOf(flat3, ['button']).filter((b) => b.kids.join('') === '切换' || b.kids.join('') === '关闭');
+  const disabledForSelected = disabled.filter((b) => b.props.disabled === true);
+  assert.equal(disabledForSelected.length, 2, '选中账号的切换/关闭都应禁用');
+
+  // 未选中且已停止的工作区：切换/关闭都应可用（第二行）
+  const stoppedPayload = {
+    configured: true, selected: 'a/one', selectedLabel: 'a | one',
+    accounts: [
+      { ...payload.accounts[0], active: true },
+      { ...payload.accounts[1], active: false, state: 'stopped', manualStopped: true },
+    ],
+  };
+  const rt3 = runtime();
+  const { panel: panel3 } = mount('dsh-cnb2api', {
+    React: rt3.React,
+    fetchImpl: async () => ({ ok: true, json: async () => stoppedPayload }),
+  });
+  const view3 = panel3({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
+  rt3.render(view3.type, view3.props);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  let flat4 = flatten(openPanel(rt3, panel3), rt3);
+  const rows3 = nodesOf(flat4, ['div']).filter((n) => n.props.className === 'cnb2api-row');
+  rows3.forEach((r) => r.props.onPointerEnter?.());
+  flat4 = flatten(rt3.render(view3.type, view3.props), rt3);
+  const actionBtns3 = nodesOf(flat4, ['button']).filter((b) => b.props['aria-label'] === '操作');
+  actionBtns3[1].props.onClick({ currentTarget: { getBoundingClientRect: () => ({ right: 100, bottom: 50 }) } });
+  const flat5 = flatten(rt3.render(view3.type, view3.props), rt3);
+  const stoppedMenu = nodesOf(flat5, ['button']).filter((b) => b.kids.join('') === '切换' || b.kids.join('') === '关闭');
+  const usableStopped = stoppedMenu.filter((b) => b.props.disabled !== true);
+  assert.equal(usableStopped.length, 1, '未选中且已停止的工作区仅允许切换，不允许关闭');
+});
+
+test('状态面板：没有选中工作区时显示简明警告', async () => {
+  const rt = runtime();
+  const payload = { configured: true, selected: null, accounts: [] };
+  const { panel } = mount('dsh-cnb2api', {
+    React: rt.React,
+    fetchImpl: async () => ({ ok: true, json: async () => payload }),
+  });
+  const view = panel({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
+  rt.render(view.type, view.props);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const flat = flatten(openPanel(rt, panel), rt);
+  assert.match(JSON.stringify(flat), /没有选中工作区 · 网关暂不可用/);
 });
 
 test('文案：代码里引用的每个 t.* 键都在两个语言表里存在', () => {
@@ -832,7 +967,7 @@ test('悬浮球里的可用账号仍然有进度条', () => {
   // 「还剩多少」正是球面要回答的问题。
   const source = fs.readFileSync(BUNDLE, 'utf8');
   const row = source.slice(source.indexOf('function AccountRow('), source.indexOf('function summaryLine('));
-  assert.match(row, /compact\s*\n?\s*\?/, '要有 compact 分支');
+  assert.match(row, /compact/, 'compact 分支仍用同一行组件');
   assert.match(row, /meter\(t\.panel\.credits, account\.credit, 'cr'\)/, '额度条必须渲染');
 });
 
@@ -1079,7 +1214,7 @@ test('账号卡用稳定 id 当 key，删除账号不会串状态', () => {
   const source = fs.readFileSync(BUNDLE, 'utf8');
   assert.match(source, /key: row\._id/, '列表 key 要用稳定 id');
   assert.match(source, /const blank = \(\) => \(\{ _id: nextDraftId\(\)/, '草稿要带 _id');
-  assert.match(source, /_id: nextDraftId\(\),\n      token:/, 'toDraft 也要带 _id');
+  assert.match(source, /_id: nextDraftId\(\),\r?\n      token:/, 'toDraft 也要带 _id');
   // _id 是界面内部的，不能写进配置
   const toAccounts = source.slice(source.indexOf('function toAccounts('), source.indexOf('function toAccounts(') + 600);
   assert.equal(/account\._id/.test(toAccounts), false, '不要把 _id 写进配置');

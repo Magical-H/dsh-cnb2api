@@ -90,6 +90,7 @@ async function gatewayOn(options) {
     ...(options.unavailableReason === undefined ? {} : { unavailableReason: options.unavailableReason }),
     ...(options.upstreamTimeoutMs === undefined ? {} : { upstreamTimeoutMs: options.upstreamTimeoutMs }),
     ...(options.upstreamIdleMs === undefined ? {} : { upstreamIdleMs: options.upstreamIdleMs }),
+    ...(options.onAccountFailure === undefined ? {} : { onAccountFailure: options.onAccountFailure }),
     log: () => {},
   });
   await gateway.start();
@@ -682,6 +683,29 @@ test('响应头已发出后流中断：不再换账号重试（否则会写两�
     await gateway.stop();
     await new Promise((resolve) => half.close(resolve));
     await backup.close();
+  }
+});
+
+test('账号失败达阈值时通知宿主自动切换', async () => {
+  const failures = [];
+  const upstream = await upstreamServer({ status: 500 });
+  const bad = monitorStub(upstream.url, { identity: 'bad' });
+  const gateway = await gatewayOn({
+    monitor: bad,
+    onAccountFailure: (monitor, reason) => failures.push({ identity: monitor.identity, reason }),
+  });
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    await fetch(`${base}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer sk-local' },
+      body: JSON.stringify({ model: 'deepseek-v4.1-flash', messages: [{ role: 'user', content: 'hi' }] }),
+    });
+    assert.equal(failures.length, 1, '一次请求失败就应通知宿主');
+    assert.equal(failures[0].identity, 'bad');
+  } finally {
+    await gateway.stop();
+    await upstream.close();
   }
 });
 

@@ -51,6 +51,16 @@ window.__ModuleLoader__.load({
         credits: 'AI credits',
         coreHours: '云开发-CPU（核时）',
         activeAccount: '当前',
+        manualStopped: '已手动关闭',
+        actions: '操作',
+        switch: '切换',
+        stop: '关闭',
+        cancel: '取消',
+        confirm: '确认',
+        switchAsk: '切换到此工作区',
+        closePrevious: '同时关闭上个工作区节省核时',
+        stopAsk: '关闭此工作区',
+        noSelected: '没有选中工作区 · 网关暂不可用',
         keyFromLog: '密钥来自日志',
         keyFromConfig: '密钥来自配置',
         usable: '可用',
@@ -273,6 +283,16 @@ window.__ModuleLoader__.load({
         frozenHint: 'Pre-charged: already deducted, booked as used when the workspace stops — not refunded',
         coreHours: 'Cloud Dev CPU (core-hours)',
         activeAccount: 'Now',
+        manualStopped: 'Closed manually',
+        actions: 'Actions',
+        switch: 'Switch',
+        stop: 'Close',
+        cancel: 'Cancel',
+        confirm: 'Confirm',
+        switchAsk: 'Switch to this workspace',
+        closePrevious: 'Also close the previous workspace to save core-hours',
+        stopAsk: 'Close this workspace',
+        noSelected: 'No workspace selected · gateway unavailable',
         keyFromLog: 'Key from log',
         keyFromConfig: 'Key from config',
         usable: 'Usable',
@@ -846,6 +866,17 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
  */
 .cnb2api-badge[data-tone="warn"] { border-color: var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-label); }
 .cnb2api-badge[data-tone="error"] { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-label-error); }
+
+/* 行内操作：同一槽位二选一，hover 显示 ⋯，非 hover 显示状态标签 */
+.cnb2api-rowhead { position: relative; }
+.cnb2api-head-slot { position: relative; margin-left: auto; flex: none; min-width: 28px; height: 24px; display: flex; align-items: center; justify-content: flex-end; }
+.cnb2api-head-badges { display: flex; align-items: center; gap: 6px; }
+/* fixed 脱离卡片滚动容器，避免菜单被裁切 */
+.cnb2api-menu { position: fixed; z-index: 2147483647; min-width: 148px; display: flex; flex-direction: column; gap: 2px; padding: 4px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-container); box-shadow: 0 6px 18px var(--dsw-alias-border-l2); }
+.cnb2api-menu button { justify-content: flex-start; width: 100%; }
+.cnb2api-confirm { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-container); }
+.cnb2api-confirm label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.cnb2api-none-selected { margin: 0; padding: 6px 8px; border-radius: 6px; border: 0.5px solid var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-label); font-size: 12px; }
 `;
 
     /** Inject the stylesheet once per page and remove it on teardown. */
@@ -936,6 +967,23 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
       return { ...view, reload: snapshotSource.reload };
     }
 
+    /** 临时提示：几秒后自动清空，避免操作结果一直占着面板。 */
+    function useStateWithTimeout(initial) {
+      const [value, setValue] = useState(initial);
+      const timer = useRef(null);
+      useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+      const set = (next) => {
+        setValue(next);
+        if (timer.current) clearTimeout(timer.current);
+        if (next && typeof setTimeout === 'function') {
+          timer.current = setTimeout(() => { setValue(null); timer.current = null; }, 4000);
+        } else {
+          timer.current = null;
+        }
+      };
+      return [value, set];
+    }
+
     /**
      * 组织候选归一：优先用宿主给的 `orgDetails`（含每个组织的额度），
      * 退回纯名字数组（旧版宿主或测试桩）。
@@ -976,13 +1024,27 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
     }
 
     /** One account row inside the panel. */
-    function AccountRow({ account, t, onStart, busy, compact = false }) {
-      /**
-       * One quota meter: a labelled bar plus the numbers behind it.
-       *
-       * Numbers keep one decimal (dropped when whole) because real data has
-       * `1166.04 / 1166` — rounding here would make the reading look impossible.
-       */
+    function AccountRow({ account, t, onStart, onSwitch, onStop, busy, compact = false }) {
+      const [menu, setMenu] = useState(null);
+      const [hover, setHover] = useState(false);
+      const [closePrevious, setClosePrevious] = useState(true);
+      const selected = account.active === true;
+      const canSwitch = !selected;
+      const canStop = !selected && account.state !== 'absent'
+        && account.state !== 'stopped' && account.manualStopped !== true;
+
+      // 点击页面其它位置关闭菜单。菜单 panel 自己有 stopPropagation，不会被这里关掉。
+      useEffect(() => {
+        if (!menu) return undefined;
+        const close = (event) => {
+          if (event?.target?.closest?.('.cnb2api-menu, .cnb2api-confirm')) return;
+          setMenu(null);
+        };
+        document.addEventListener('pointerdown', close, true);
+        return () => document.removeEventListener('pointerdown', close, true);
+      }, [menu]);
+
+      /** One quota meter: a labelled bar plus the numbers behind it. */
       const meter = (label, ledger, unit) => {
         if (!ledger) return null;
         if (ledger.unavailable) {
@@ -998,8 +1060,6 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
         };
         const total = Number(ledger.total) || 0;
         const used = Number(ledger.used) || 0;
-        // 与 total/used 一样先强转：宿主若把百分比传成字符串，
-        // Number.isFinite 会直接判为「无数据」，进度条静默归零。
         const percentRaw = Number(ledger.percent);
         const percent = Number.isFinite(percentRaw) ? Math.min(100, Math.max(0, percentRaw)) : null;
         const dead = ledger.exhausted;
@@ -1009,119 +1069,86 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
             h('span', { className: 'cnb2api-meter-value' },
               dead ? h('span', { className: 'cnb2api-meter-dead' }, t.panel.exhausted + ' · ') : null,
               `${show(used)} / ${show(total)} ${unit}`),
-            percent !== null
-              ? h('span', { className: 'cnb2api-meter-pct' }, `${percent.toFixed(2)}%`)
-              : null),
+            percent !== null ? h('span', { className: 'cnb2api-meter-pct' }, `${percent.toFixed(2)}%`) : null),
           h('div', {
-            className: 'cnb2api-bar',
-            role: 'progressbar',
+            className: 'cnb2api-bar', role: 'progressbar',
             'aria-valuenow': percent === null ? 0 : Math.round(percent),
-            'aria-valuemin': 0,
-            'aria-valuemax': 100,
-            'aria-label': label,
+            'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': label,
             'data-dead': dead ? 'true' : undefined,
-          },
-            h('span', { className: 'cnb2api-bar-fill', style: { width: `${percent === null ? 0 : percent}%` } })),
+          }, h('span', { className: 'cnb2api-bar-fill', style: { width: `${percent === null ? 0 : percent}%` } })),
           h('div', { className: 'cnb2api-meter-foot' },
-            // 冻结是**预扣**：那一刻就已经不可用，停止后划进已用、不返还。
-            // 所以只报 remain（它已经扣过冻结），再把冻结单独说明。
             h('span', { title: ledger.frozen > 0 ? t.panel.frozenHint : undefined },
               `${t.panel.remaining} ${show(ledger.remain)} ${unit}`
-              + (ledger.frozen > 0 ? ` · ${t.panel.frozen} ${show(ledger.frozen)}` : '')),
-            // 不再显示「天才程序员专属特权 +666」：赠送已计入 total，
-            // 进度条和「可用」都包含它，再单独列一行只会让人算不清楚。
-            null));
+              + (ledger.frozen > 0 ? ` · ${t.panel.frozen} ${show(ledger.frozen)}` : ''))));
       };
 
-      // 令牌/额度取不到时，note 与两个 meter 会把同一句错误说三遍；
-      // 错误态只留一行原因，其余细节等账号可用时再显示。
-      if (account.usable === false && account.note) {
-        return h('div', { className: 'cnb2api-row', 'data-usable': 'false' },
-          h('div', { className: 'cnb2api-rowhead' },
-            h('span', { className: 'cnb2api-dot', 'data-usable': 'false', title: t.panel.unusable }),
-            h('span', { className: 'cnb2api-name', title: account.label }, account.label),
-            h('span', { className: 'cnb2api-badge', 'data-tone': 'error' },
-              t.badge[account.badge] || t.badge.error)),
-          h('p', { className: 'cnb2api-note', 'data-tone': 'error' }, account.note));
-      }
-      // remainingMs 缺失时不能拿 undefined 去算，否则 NaN 会让冷却徽标永不显示
       const coolingMs = Number(account.cooling?.remainingMs) || 0;
       const coolingLeft = coolingMs > 0 ? Math.ceil(coolingMs / 1000) : 0;
+      const statusBadges = [
+        account.active ? h('span', { key: 'active', className: 'cnb2api-badge', 'data-tone': 'active' }, t.panel.activeAccount) : null,
+        coolingLeft > 0 ? h('span', { key: 'cooling', className: 'cnb2api-badge', 'data-tone': 'warn', title: account.cooling.reason || '' }, `${t.panel.cooling} ${coolingLeft}s`) : null,
+        account.belowFloor ? h('span', { key: 'floor', className: 'cnb2api-badge', 'data-tone': 'muted', title: t.form.creditFloorPercentHint }, t.form.belowFloor) : null,
+        account.usable === false && !account.belowFloor ? h('span', { key: 'state', className: 'cnb2api-badge', 'data-tone': account.state === 'misconfigured' ? 'error' : 'muted', title: account.note || '' }, t.badge[account.badge] || account.badge) : null,
+      ].filter(Boolean);
+
+      const openMenu = (view, event) => {
+        event?.stopPropagation?.();
+        event?.preventDefault?.();
+        const rect = event?.currentTarget?.getBoundingClientRect?.() || { right: 0, bottom: 0 };
+        setMenu({ view, x: rect.right, y: rect.bottom + 4 });
+      };
+      const menuStyle = menu ? { left: `${Math.max(8, Math.min(menu.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 160))}px`, top: `${Math.max(8, Math.min(menu.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 220))}px` } : undefined;
+      const menuList = menu?.view === 'menu' ? h('div', { className: 'cnb2api-menu', style: menuStyle, onPointerDown: (e) => e.stopPropagation() },
+        h('button', { type: 'button', className: 'cnb2api-btn', disabled: !canSwitch, onClick: (e) => openMenu('switch', e) }, t.panel.switch),
+        h('button', { type: 'button', className: 'cnb2api-btn', disabled: !canStop, onClick: (e) => openMenu('stop', e) }, t.panel.stop)) : null;
+      const menuPanel = menu && menu.view !== 'menu' ? h('div', { className: 'cnb2api-confirm', onPointerDown: (e) => e.stopPropagation() },
+        h('p', { className: 'cnb2api-note' }, `${menu.view === 'switch' ? t.panel.switchAsk : t.panel.stopAsk} ${account.label}`),
+        menu.view === 'switch' ? h('label', null,
+          h('input', { type: 'checkbox', checked: closePrevious, onChange: (e) => setClosePrevious(e.target.checked) }),
+          t.panel.closePrevious) : null,
+        h('div', { className: 'cnb2api-rowhead' },
+          h('button', {
+            type: 'button', className: 'cnb2api-btn', 'data-v': 'primary', disabled: !!busy,
+            onClick: async () => {
+              const action = menu.view;
+              setMenu(null);
+              await (action === 'switch' ? onSwitch(account.label, closePrevious) : onStop(account.label));
+            },
+          }, t.panel.confirm),
+          h('button', { type: 'button', className: 'cnb2api-btn', 'data-v': 'outline', onClick: () => setMenu(null) }, t.panel.cancel))) : null;
+
       return h('div', {
         className: 'cnb2api-row',
         'data-active': account.active ? 'true' : undefined,
         'data-usable': account.usable === false ? 'false' : 'true',
+        onPointerEnter: () => setHover(true),
+        onPointerLeave: () => setHover(false),
       },
         h('div', { className: 'cnb2api-rowhead' },
-          // 可用性圆点：一眼看出谁能真的接住请求
           h('span', {
             className: 'cnb2api-dot',
             'data-usable': account.usable === false || account.belowFloor ? 'false' : 'true',
-            title: account.belowFloor ? t.form.belowFloor
-              : account.usable === false ? t.panel.unusable : t.panel.usable,
+            title: account.belowFloor ? t.form.belowFloor : account.usable === false ? t.panel.unusable : t.panel.usable,
           }),
           h('span', { className: 'cnb2api-name', title: account.label }, account.label),
-          // 「当前在用」保留：它说的是「现在走这个账号」，圆点只说「能不能用」，
-          // 两句不同的话。但不必是绿框 —— 已有的绿圆点会把注意力带过去。
-          account.active
-            ? h('span', { className: 'cnb2api-badge', 'data-tone': 'active' }, t.panel.activeAccount)
-            : null,
-          // 「可用」不再单独出徽标：圆点已经说了。徽标只留给异常（冷却）。
-          coolingLeft > 0
-            ? h('span', {
-              className: 'cnb2api-badge',
-              'data-tone': 'warn',
-              title: account.cooling.reason || '',
-            }, `${t.panel.cooling} ${coolingLeft}s`)
-            : null,
-          // 低于保底线：明确告诉用户「不是坏了，是我们主动停的」
-          account.belowFloor
-            ? h('span', {
-              className: 'cnb2api-badge',
-              'data-tone': 'muted',
-              title: t.form.creditFloorPercentHint,
-            }, t.form.belowFloor)
-            : null,
-          // 状态徽标只在**异常**时出现：可用这件事圆点已经说了，
-          // 再挂一个绿框「可用」是同一句话讲两遍，还把行挤满。
-          // 低于保底线时也不挂：那是我们主动停的，不是它坏了 ——
-          // 否则会同时出现「就绪」和「已停用」，自相矛盾。
-          account.usable === false && !account.belowFloor
-            ? h('span', {
-              className: 'cnb2api-badge',
-              'data-tone': account.state === 'misconfigured' ? 'error' : 'muted',
-              title: account.note || '',
-            }, t.badge[account.badge] || account.badge)
-            : null,
-          account.action === 'start'
-            ? h('button', {
-              className: 'cnb2api-btn',
-              'data-v': 'outline',
-              // 只要有按钮在忙就全禁：并发点两个账号会提交两次工作区创建
-              disabled: !!busy,
-              onClick: () => onStart(account.label),
-            }, busy === account.label ? t.panel.starting : t.panel.start)
-            : null),
-        // 窄卡片（悬浮球）省掉工作区地址与状态两行：340px 宽放不下，
-        // 而且球面要的是「哪个能用」，不是排查细节。
+          h('div', { className: 'cnb2api-head-slot' },
+            hover
+              ? h('button', {
+                type: 'button', className: 'cnb2api-btn', 'data-v': 'outline',
+                'aria-label': t.panel.actions,
+                onClick: (e) => openMenu('menu', e),
+                onPointerDown: (e) => e.stopPropagation(),
+              }, '⋯')
+              : (statusBadges.length > 0 ? h('div', { className: 'cnb2api-head-badges' }, statusBadges) : null))),
+        menuList,
+        menuPanel,
         !compact && account.detail ? h('div', { className: 'cnb2api-detail' }, account.detail) : null,
-        compact ? null : h('div', { className: 'cnb2api-detail' }, t.state[account.state] || account.state),
-        // 密钥来源：日志自动提取（与 URI 配对）还是用户手填的兜底值，排障时一眼看清
         compact || !account.keySource ? null
-          : h('div', { className: 'cnb2api-detail' },
-            account.keySource === 'log' ? t.panel.keyFromLog : t.panel.keyFromConfig),
-        account.note ? h('p', { className: 'cnb2api-note' }, account.note) : null,
-        // 唯一可用且余额低于 10% 时说一句：不然用户会在不知情时撞上额度用尽
-        // 宿主渲染好的自定义文案优先；没配就用界面内置的默认句子。
-        // 只在「当前」账号上提示：四个账号都低于线时逐行刷提示会把界面吵死，
-        // 而真正相关的只有接住请求的那一个。
+          : h('div', { className: 'cnb2api-detail' }, account.keySource === 'log' ? t.panel.keyFromLog : t.panel.keyFromConfig),
+        account.note ? h('p', { className: 'cnb2api-note', 'data-tone': 'error' }, account.note) : null,
         account.active && account.lowCredit
-          ? h('p', { className: 'cnb2api-note', 'data-tone': 'warn' },
-            account.lowCreditText || t.panel.lowCredit)
+          ? h('p', { className: 'cnb2api-note', 'data-tone': 'warn' }, account.lowCreditText || t.panel.lowCredit)
           : null,
-        // 额度条一律显示，用尽也显示：它是「还剩多少」唯一的图形化表达，
-        // 缺了它四张卡的结构就参差不齐。
-        // 核时走同一组 charge 接口，compact 也要显示，否则悬浮球里看不到还剩多少 CPU。
         h(Fragment, null,
           meter(t.panel.credits, account.credit, 'cr'),
           meter(t.panel.coreHours, account.coreHours, 'h')));
@@ -1160,11 +1187,40 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
       const { phase, data, error, reload } = useSnapshot();
       const t = table(data?.locale);
       const [busy, setBusy] = useState(null);
-      const [note, setNote] = useState(null);
+      const [note, setNote] = useStateWithTimeout(null);
       const [showGatewayKey, setShowGatewayKey] = useState(false);
       // 状态面板可折叠：默认收成一行摘要（账号/可用/网关），需要细节时再展开。
       // 设置页信息量大，默认全展开会把下面的配置推到很远处。
       const [open, setOpen] = useState(false);
+
+      const postWorkspace = async (path, payload) => {
+        const response = await fetch(`/cnb2api/${path}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok || body.ok === false) throw new Error(body.reason || `HTTP ${response.status}`);
+        return body;
+      };
+      const onSwitch = async (label, closePrevious) => {
+        setBusy(label); setNote(null);
+        try {
+          await postWorkspace('switch', { account: label, closePrevious });
+          setNote({ tone: 'ok', text: t.panel.started });
+        } catch (error) {
+          setNote({ tone: 'error', text: `${t.panel.startFailed} · ${error?.message || error}` });
+        } finally { setBusy(null); reload(); }
+      };
+      const onStop = async (label) => {
+        setBusy(label); setNote(null);
+        try {
+          await postWorkspace('stop', { account: label });
+          setNote({ tone: 'ok', text: t.panel.stopAsk });
+        } catch (error) {
+          setNote({ tone: 'error', text: `${t.panel.startFailed} · ${error?.message || error}` });
+        } finally { setBusy(null); reload(); }
+      };
 
       const start = async (label) => {
         setBusy(label);
@@ -1245,12 +1301,17 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
             'data-tone': usableCount === 0 ? 'error' : undefined,
           }, `${summary} · ${usableCount} / ${list.length}`)
           : null,
+        data.configured && !data.selected
+          ? h('p', { className: 'cnb2api-none-selected' }, `⚠ ${t.panel.noSelected}`)
+          : null,
         list.map((account) => h(AccountRow, {
           key: account.label,
           account,
           t,
           busy,
           onStart: start,
+          onSwitch,
+          onStop,
         })),
         data.gateway
           ? h('div', { className: 'cnb2api-sec' },
@@ -2960,7 +3021,7 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
       const dragSession = useRef(null);
       const [open, setOpen] = useState(false);
       const [busy, setBusy] = useState(null);
-      const [note, setNote] = useState(null);
+      const [note, setNote] = useStateWithTimeout(null);
 
       // 用户调整 DSH 窗口大小后，把球重新夹回可视区：否则停在旧坐标上，
       // 窗口缩小后球就跑到窗口外/被挡住，看不见也点不到。
@@ -2997,6 +3058,35 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
       const tooltip = percent === null
         ? `${t.panel.title} · ${badgeText}`
         : `${t.orb.used} ${Math.floor(percent)}% · ${formatNum(consumed)} / ${formatNum(total)} cr`;
+
+      const postWorkspace = async (path, payload) => {
+        const response = await fetch(`/cnb2api/${path}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok || body.ok === false) throw new Error(body.reason || `HTTP ${response.status}`);
+        return body;
+      };
+      const onSwitch = async (label, closePrevious) => {
+        setBusy(label); setNote(null);
+        try {
+          await postWorkspace('switch', { account: label, closePrevious });
+          setNote({ tone: 'ok', text: t.panel.started });
+        } catch (error) {
+          setNote({ tone: 'error', text: `${t.panel.startFailed} · ${error?.message || error}` });
+        } finally { setBusy(null); reload(); }
+      };
+      const onStop = async (label) => {
+        setBusy(label); setNote(null);
+        try {
+          await postWorkspace('stop', { account: label });
+          setNote({ tone: 'ok', text: t.panel.stopAsk });
+        } catch (error) {
+          setNote({ tone: 'error', text: `${t.panel.startFailed} · ${error?.message || error}` });
+        } finally { setBusy(null); reload(); }
+      };
 
       const start = async (label) => {
         setBusy(label);
@@ -3142,14 +3232,20 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
                   // 和插件页用同一个组件。之前这里是一份手写的重复实现，
                   // 结果它显示的分子是「可用」而不是「已用」（0 / 1166），
                   // 而且错过了后面几版的样式改动 —— 两套卡片必然走散。
-                  : accounts.map((account) => h(AccountRow, {
-                    key: account.label,
-                    account,
-                    t,
-                    compact: true,
-                    busy,
-                    onStart: start,
-                  })),
+                  : h(Fragment, null,
+                    data.configured && !data.selected
+                      ? h('p', { className: 'cnb2api-none-selected' }, `⚠ ${t.panel.noSelected}`)
+                      : null,
+                    accounts.map((account) => h(AccountRow, {
+                      key: account.label,
+                      account,
+                      t,
+                      compact: true,
+                      busy,
+                      onStart: start,
+                      onSwitch,
+                      onStop,
+                    }))),
               note ? h('p', { className: 'cnb2api-note', 'data-tone': note.tone }, note.text) : null),
             h('button', {
               className: 'cnb2api-btn cnb2api-orb-open',
