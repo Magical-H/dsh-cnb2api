@@ -493,6 +493,15 @@ test('ensureReady：额度查询失败时 startupStage=blocked，UI 可读', asy
   assert.equal(monitor.snapshot().startupStage, 'blocked');
 });
 
+test('定时巡检发现工作区已 running 时清除 manualStopped', async () => {
+  const cnb = fakeCnb({ record: { sn: 'sn-live', status: 'running', branch: 'main' } });
+  const monitor = makeMonitor(cnb);
+  monitor.manualStopped = true;
+  await monitor.sync('interval');
+  assert.equal(monitor.manualStopped, false, '平台事实已变为 running，旧的手动关闭标记必须清掉');
+  assert.equal(monitor.snapshot().manualStopped, false, 'UI 快照也要同步');
+});
+
 test('定时巡检：stopped 与 absent 都不因 tick 启动', async () => {
   for (const record of [null, { sn: 'sn-1', status: 'closed' }]) {
     const cnb = fakeCnb({ record, exists: true });
