@@ -9,7 +9,7 @@ import net from 'node:net';
 import * as plugin from '../lib/index.mjs';
 
 /** A CNB backend good enough to drive one account through a sync. */
-function backend({ workspaces = [], logs = {}, quota = null } = {}) {
+function backend({ workspaces = [], logs = {}, quota = null, volume = quota } = {}) {
   const started = [];
   const impl = async (input) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
@@ -30,7 +30,7 @@ function backend({ workspaces = [], logs = {}, quota = null } = {}) {
     if (path.endsWith('/charge/quota')) {
       return quota ? Response.json(quota) : new Response('', { status: 403 });
     }
-    if (path.endsWith('/charge/volume')) return quota ? Response.json(quota) : new Response('', { status: 403 });
+    if (path.endsWith('/charge/volume')) return volume ? Response.json(volume) : new Response('', { status: 403 });
     if (path.endsWith('/charge/special-amount')) return new Response('{}');
     return new Response('', { status: 200 });
   };
@@ -107,7 +107,7 @@ function call(route, { url = '/', method = 'GET', headers = {} } = {}) {
   });
 }
 
-test('装配：三个工具与九条自用路由', () => {
+test('装配：三个工具与自用路由', () => {
   globalThis.fetch = backend().impl;
   const host = mount({ accounts: [] });
   assert.deepEqual([...host.tools.keys()].sort(), ['cnb2api_quota', 'cnb2api_start', 'cnb2api_status']);
@@ -115,12 +115,15 @@ test('装配：三个工具与九条自用路由', () => {
     'exact /cnb2api/backup/export',
     'exact /cnb2api/backup/import',
     'exact /cnb2api/backup/webdav',
+    'exact /cnb2api/login/builtin-key',
     'exact /cnb2api/login/orgs',
     'exact /cnb2api/login/proxy-key',
     'exact /cnb2api/login/repos',
     'exact /cnb2api/login/token',
     'exact /cnb2api/start',
     'exact /cnb2api/status',
+    'exact /cnb2api/stop',
+    'exact /cnb2api/switch',
   ]);
   // 转发不再走 DSH 的 webServer：网关要一个**固定**地址，
   // 而 web 端口每次启动都会变（64263 → 56850），挂在上面就永远不稳定。
@@ -181,7 +184,8 @@ test('停在停机状态时状态接口给出启动动作', async () => {
 test('启动接口：POST 才受理，额度用尽时 409', async () => {
   const net = backend({
     workspaces: [{ sn: 'sn-1', status: 'closed', slug: 'acme/gateway', branch: 'main' }],
-    quota: { credit_in_milli: { total: 1000 }, volume: { credit_in_milli: 1000 } },
+    quota: { credit_in_milli: { total: 1000 }, dev_in_sec: { total: 3600000 } },
+    volume: { credit_in_milli: 1000 },
   });
   globalThis.fetch = net.impl;
   const host = mount({ accounts: [{ token: 'nk-a', repo: 'acme/gateway' }], autoStart: false });
@@ -370,5 +374,26 @@ test('设置：警戒线/保底线为 0 时如实保留（0 是合法值，不�
   const body = await call(host.route('/cnb2api/status'));
   assert.equal(body.lowCreditPercent, 0, 'lowCreditPercent=0 不该被兜底成 5');
   assert.equal(body.creditFloorPercent, 0, 'creditFloorPercent=0 不该被兜底成 1');
+  host.dispose();
+});
+
+test('宿主重启式配置读取：selectedRepo 可恢复选中工作区', async () => {
+  globalThis.fetch = backend({
+    workspaces: [{ sn: 'sn-1', status: 'running', slug: 'magical-cnb/cnb2api', branch: 'main' }],
+    logs: { 'sn-1': 'PROXY_URI=https://abc12345-9001.cnb.run' },
+    quota: { credit_in_milli: { total: 100000 }, dev_in_sec: { total: 360000 } },
+    volume: {},
+  }).impl;
+  // mount() 每次都从 plugin.Config(...) 重新解析配置，等价于插件重启后读取已保存的 selectedRepo
+  const host = mount({
+    accounts: [{ token: 'nk-a', repo: 'magical-cnb/cnb2api', proxyKey: 'sk-a' }],
+    selectedRepo: 'magical-cnb/cnb2api',
+  });
+  await wait(120);
+
+  const body = await call(host.route('/cnb2api/status'));
+  // selected 是内部 identity（token 指纹@仓库），selectedLabel 才含仓库名
+  assert.match(body.selected, /@magical-cnb\/cnb2api$/);
+  assert.match(body.selectedLabel, /magical-cnb\/cnb2api/);
   host.dispose();
 });

@@ -18,6 +18,7 @@ function fakeCnb(over = {}) {
     key: null,
     healthy: true,
     creditRemain: 500,
+    coreHourRemain: 100,
     ...over,
   };
   return {
@@ -41,13 +42,21 @@ function fakeCnb(over = {}) {
     },
     async startWorkspace(token, repo, branch) {
       calls.start.push({ repo, branch });
+      // 模拟平台接受启动后工作区进入 running（供 ensureReady 的等待阶段收敛）。
+      if (state.record) state.record = { ...state.record, status: 'running' };
+      else state.record = { sn: 'sn-created', status: 'running', branch };
     },
     async readQuota() {
       calls.quota += 1;
       if (state.creditRemain === null) return { quota: null, volume: null, special: null, failures: ['quota → HTTP 403'] };
       return {
-        quota: { credit_in_milli: { total: 1_000_000 } },
-        volume: { credit_in_milli: 1_000_000 - state.creditRemain * 1000, freeze_credit_in_milli: 0 },
+        quota: { credit_in_milli: { total: 1_000_000 }, dev_in_sec: { total: 360_000 } },
+        volume: {
+          credit_in_milli: 1_000_000 - state.creditRemain * 1000,
+          freeze_credit_in_milli: 0,
+          dev_in_sec: 360_000 - state.coreHourRemain * 3600,
+          freeze_dev_in_sec: 0,
+        },
         special: null,
         failures: [],
       };
@@ -89,99 +98,106 @@ test('在跑但持不通：地址保留、reachable=false（不是「已停止�
   assert.ok(monitor.url, '地址要留着：下一轮可能就通了');
 });
 
-test('停机且额度充足：自动启动一次', async () => {
+test('停机且额度充足：定时巡检只记事实，不自动启动', async () => {
   const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed', branch: 'main' } });
   const monitor = makeMonitor(cnb);
   await monitor.sync();
 
-  assert.equal(cnb.calls.start.length, 1);
-  assert.equal(monitor.starting, true);
+  assert.deepEqual(cnb.calls.start, [], '定时巡检不该提交启动');
+  assert.equal(monitor.starting, false);
   assert.equal(monitor.url, null, '停机后旧地址作废');
+  assert.equal(monitor.lifecycle, LIFECYCLE.stopped);
 });
 
-test('停机但额度用尽：不启动，并说明原因', async () => {
+test('停机且额度用尽：巡检记录事实，不启动', async () => {
   const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' }, creditRemain: 0 });
   const monitor = makeMonitor(cnb);
   await monitor.sync();
 
-  assert.deepEqual(cnb.calls.start, [], '额度用尽时不该提交启动');
+  assert.deepEqual(cnb.calls.start, [], '巡检不该提交启动');
   assert.equal(monitor.starting, false, '没启动就不能标「正在启动」');
-  assert.match(monitor.lastError, /已用尽/);
+  assert.equal(monitor.creditExhausted, true, '额度用尽的事实要记录');
 });
 
-test('余额低于保底线时不启动：把余量留着，别为一次任务烧穿', async () => {
+test('余额低于保底线：巡检不提交启动', async () => {
   // 总额 1000，剩 5 → 0.5%，低于保底线 1%
   const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' }, creditRemain: 5 });
   const monitor = makeMonitor(cnb, {}, { creditFloorPercent: 1 });
   await monitor.sync();
-
-  assert.deepEqual(cnb.calls.start, [], '低于保底线不该提交启动');
-  assert.match(monitor.lastStartBlockedReason, /保底线/);
-  assert.match(monitor.lastStartBlockedReason, /0\.50%/);
+  assert.deepEqual(cnb.calls.start, [], '巡检不该提交启动');
+  const out = await monitor.ensureReady('demand', { budgetMs: 500 });
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /保底线/);
 });
 
-test('刚好等于保底线仍然启动（严格小于才停）', async () => {
+test('ensureReady：刚好等于保底线仍可启动（严格小于才拦）', async () => {
   const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' }, creditRemain: 10 });
   const monitor = makeMonitor(cnb, {}, { creditFloorPercent: 1 });
-  await monitor.sync();
+  const out = await monitor.ensureReady('demand', { budgetMs: 2000 });
+  assert.equal(out.ok, true);
   assert.equal(cnb.calls.start.length, 1, '1% 不低于 1%，应照常启动');
 });
 
-test('保底线设为 0 等于不设保底', async () => {
+test('ensureReady：保底线设为 0 等于不设保底', async () => {
   const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' }, creditRemain: 3 });
   const monitor = makeMonitor(cnb, {}, { creditFloorPercent: 0 });
-  await monitor.sync();
+  const out = await monitor.ensureReady('demand', { budgetMs: 2000 });
+  assert.equal(out.ok, true);
   assert.equal(cnb.calls.start.length, 1);
 });
 
-test('额度查不到（403）时照常启动 —— 拦住能用的比放过 402 更糟', async () => {
+test('额度查不到（403）时 ensureReady 严格拒绝启动', async () => {
   const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' }, creditRemain: null });
   const monitor = makeMonitor(cnb);
-  await monitor.sync();
-
-  assert.equal(cnb.calls.start.length, 1);
+  const out = await monitor.ensureReady('demand', { budgetMs: 500 });
+  assert.equal(out.ok, false);
+  assert.equal(out.stage, 'blocked');
+  assert.match(out.reason, /额度查询失败/);
+  assert.deepEqual(cnb.calls.start, [], '查不到额度禁止启动');
 });
 
-test('关了自动启动也会查额度：面板要能说清为什么起不来', async () => {
+test('停机巡检也会查额度：面板要能说清为什么起不来', async () => {
   const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' }, creditRemain: 0 });
   const monitor = makeMonitor(cnb, {}, { autoStart: false });
   await monitor.sync();
 
-  assert.deepEqual(cnb.calls.start, [], '不该自动启动');
-  assert.equal(cnb.calls.quota, 1, '仍要查一次额度');
+  assert.deepEqual(cnb.calls.start, [], '巡检不该自动启动');
+  assert.ok(cnb.calls.quota >= 1, '仍要查额度');
   assert.equal(monitor.creditExhausted, true, '额度用尽这个事实要拿到');
 });
 
-test('autoStart 关掉时不自动启动，但手动启动仍然可用', async () => {
+test('巡检不提交启动，但 ensureReady 手动/按需仍可启动', async () => {
   const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' } });
   const monitor = makeMonitor(cnb, {}, { autoStart: false });
   await monitor.sync();
-  assert.deepEqual(cnb.calls.start, [], '关了自动启动就不该动');
+  assert.deepEqual(cnb.calls.start, [], '巡检不该动');
 
-  const started = await monitor.startIfAllowed('manual', true);
-  assert.equal(started, true);
+  const out = await monitor.ensureReady('manual', { budgetMs: 2000 });
+  assert.equal(out.ok, true);
+  assert.equal(out.stage, 'ready');
   assert.equal(cnb.calls.start.length, 1);
 });
 
-test('启动冷却：一个周期内不重复提交', async () => {
+test('启动冷却：并发 ensureReady 一个周期内只提交一次', async () => {
   const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' } });
   const monitor = makeMonitor(cnb);
-  await monitor.sync();
-  await monitor.sync();
-  await monitor.sync();
-
+  const out = await Promise.all([
+    monitor.ensureReady('demand', { budgetMs: 3000 }),
+    monitor.ensureReady('demand', { budgetMs: 3000 }),
+  ]);
+  assert.ok(out.every((x) => x.ok), '并发两次都应就绪');
   assert.equal(cnb.calls.start.length, 1, `冷却期内应只提交一次（${START_COOLDOWN_MS}ms）`);
 });
 
-test('一个仓库没有任何工作区：报告「无工作区」并尝试创建', async () => {
+test('一个仓库没有任何工作区：巡检只报告事实，不创建', async () => {
   const cnb = fakeCnb({ record: null, exists: true });
   const monitor = makeMonitor(cnb);
   await monitor.sync();
 
   assert.equal(monitor.lifecycle, LIFECYCLE.absent);
-  assert.equal(cnb.calls.start.length, 1, '有 autoStart 时应尝试创建');
+  assert.deepEqual(cnb.calls.start, [], '巡检不该创建工作区');
   assert.equal(monitor.noWorkspace, true, '要记住"本来就没有工作区"这个事实');
-  assert.match(monitor.lastError, /已提交启动/, '启动提交后 lastError 变成进度说明');
+  assert.match(monitor.lastError, /还没有工作区/);
 });
 
 test('仓库不存在：记为配置问题，不去启动', async () => {
@@ -413,3 +429,145 @@ test('日志没有 KEY 时回退用户配置，并标明来源', async () => {
   assert.equal(monitor.effectiveKey, 'sk-user');
   assert.equal(monitor.keySource, 'config');
 });
+
+// —— 按需启动门禁专项 ——
+
+test('ensureReady：核时为 0 时拒绝启动', async () => {
+  const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' }, coreHourRemain: 0 });
+  const monitor = makeMonitor(cnb);
+  const out = await monitor.ensureReady('demand', { budgetMs: 500 });
+  assert.equal(out.ok, false);
+  assert.equal(out.stage, 'blocked');
+  assert.match(out.reason, /核时/);
+  assert.deepEqual(cnb.calls.start, []);
+});
+
+test('ensureReady：核时 > 0 时放行启动', async () => {
+  const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' }, coreHourRemain: 0.5 });
+  const monitor = makeMonitor(cnb);
+  const out = await monitor.ensureReady('demand', { budgetMs: 2000 });
+  assert.equal(out.ok, true);
+  assert.equal(cnb.calls.start.length, 1);
+});
+
+test('ensureReady：absent 工作区按需创建', async () => {
+  const cnb = fakeCnb({ record: null, exists: true });
+  const monitor = makeMonitor(cnb);
+  const out = await monitor.ensureReady('demand', { budgetMs: 2000 });
+  assert.equal(out.ok, true);
+  assert.equal(cnb.calls.start.length, 1);
+  assert.equal(out.stage, 'ready');
+});
+
+test('ensureReady：pending 不重复提交启动，等待就绪', async () => {
+  const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'building' } });
+  // 模拟平台异步把 building 变成 running。
+  const timer = setTimeout(() => { cnb.state.record = { sn: 'sn-1', status: 'running', branch: 'main' }; }, 300);
+  const monitor = makeMonitor(cnb);
+  try {
+    const out = await monitor.ensureReady('demand', { budgetMs: 2000 });
+    assert.equal(out.ok, true);
+    assert.deepEqual(cnb.calls.start, [], '平台已在 building，不能重复提交');
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+test('manual 与 demand 都清除 manualStopped', async () => {
+  for (const intent of ['manual', 'demand']) {
+    const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' } });
+    const monitor = makeMonitor(cnb);
+    monitor.manualStopped = true;
+    const started = await monitor.startIfAllowed(intent, true);
+    assert.equal(started, true, intent + ' 应能覆盖手动停止');
+    assert.equal(monitor.manualStopped, false);
+  }
+});
+
+test('ensureReady：额度查询失败时 startupStage=blocked，UI 可读', async () => {
+  const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' }, creditRemain: null });
+  const monitor = makeMonitor(cnb);
+  const out = await monitor.ensureReady('demand', { budgetMs: 500 });
+  assert.equal(out.stage, 'blocked');
+  assert.equal(monitor.startupStage, 'blocked');
+  assert.equal(monitor.snapshot().startupStage, 'blocked');
+});
+
+test('定时巡检：stopped 与 absent 都不因 tick 启动', async () => {
+  for (const record of [null, { sn: 'sn-1', status: 'closed' }]) {
+    const cnb = fakeCnb({ record, exists: true });
+    const monitor = makeMonitor(cnb);
+    await monitor.sync('interval');
+    await monitor.sync('initial');
+    assert.deepEqual(cnb.calls.start, [], 'tick 只记录事实');
+  }
+});
+
+// —— 历史工作区状态识别 ——
+
+test('多条历史记录：closed 在前、running 在后时取 running', async () => {
+  const records = [
+    { sn: 'sn-old', status: 'closed', branch: 'main', create_time: '2026-05-01T00:00:00Z' },
+    { sn: 'sn-live', status: 'running', branch: 'main', create_time: '2026-01-01T00:00:00Z' },
+  ];
+  const cnb = fakeCnb();
+  cnb.pickWorkspace = async () => records.find((row) => row.status === 'running') || records[0];
+  const monitor = makeMonitor(cnb);
+  await monitor.sync();
+  assert.equal(monitor.lifecycle, LIFECYCLE.running);
+  assert.equal(monitor.workspaceId, 'sn-live');
+  assert.ok(monitor.url, 'running 记录要拿到端点');
+});
+
+test('running 在后页时刷新仍选中，不被前页 closed 压住', async () => {
+  // 前 10 页都是历史 closed，running 出现在第 11 页的最后一条；
+  // 旧实现 maxPages=10 会提前截断，刷新后仍显示 stopped。
+  const pageSize = 100;
+  const pages = Array.from({ length: 11 }, (_, i) => Array.from({ length: pageSize }, (_, j) => ({
+    sn: `sn-${i}-${j}`,
+    status: i === 10 && j === pageSize - 1 ? 'running' : 'closed',
+    slug: 'acme/gateway',
+    create_time: '2026-01-01T00:00:00Z',
+  })));
+  const calls = [];
+  const fetchImpl = async (input) => {
+    const url = new URL(typeof input === 'string' ? input : input.url);
+    calls.push(url.search);
+    if (url.pathname === '/workspace/list') {
+      const page = Number(url.searchParams.get('page')) || 1;
+      return Response.json({ list: pages[page - 1] || [], hasMore: page < pages.length });
+    }
+    if (pathEndsWithHealth(url.pathname)) return new Response('{"status":"ok"}');
+    if (/\/build\/(runner\/download\/log|logs\/stage)\//.test(url.pathname)) {
+      return new Response('PROXY_URI=https://860lo2zlkf-9001.cnb.run');
+    }
+    if (url.pathname.endsWith('/charge/quota') || url.pathname.endsWith('/charge/volume')) {
+      return Response.json({ credit_in_milli: { total: 1_000_000 }, dev_in_sec: { total: 360_000 } });
+    }
+    return new Response('{}');
+  };
+  const { createClient } = await import('../lib/cnb.mjs');
+  const cnb = createClient({ fetch: fetchImpl });
+  const picked = await cnb.pickWorkspace('nk-test', 'acme/gateway');
+  assert.equal(picked?.sn, 'sn-10-99');
+  assert.ok(calls.some((search) => search.includes('page=11')), '必须翻到第 11 页');
+});
+
+test('刷新后历史 stopped 能被纠正为 running', async () => {
+  const cnb = fakeCnb({ record: { sn: 'sn-old', status: 'closed', branch: 'main' } });
+  const monitor = makeMonitor(cnb);
+  await monitor.sync();
+  assert.equal(monitor.lifecycle, LIFECYCLE.stopped);
+
+  cnb.state.record = { sn: 'sn-new', status: 'running', branch: 'main' };
+  await monitor.sync('probe');
+  assert.equal(monitor.lifecycle, LIFECYCLE.running);
+  assert.equal(monitor.workspaceId, 'sn-new');
+  assert.ok(monitor.url);
+  assert.equal(monitor.lastError, null);
+});
+
+function pathEndsWithHealth(pathname) {
+  return pathname.endsWith('/health');
+}
+

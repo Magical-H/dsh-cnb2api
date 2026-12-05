@@ -56,12 +56,14 @@ function fakeNet(net, realFetch) {
     if (log) return new Response(net.logs[decodeURIComponent(log[1])] ?? '', { status: 200 });
     if (path.includes('/workspace/detail/')) return new Response('{}', { status: 404 });
     if (path.endsWith('/charge/quota')) {
-      return Response.json({ credit_in_milli: { total: 1_000_000 } });
+      return Response.json({ credit_in_milli: { total: 1_000_000 }, dev_in_sec: { total: 3_600_000 } });
     }
     if (path.endsWith('/charge/volume')) {
       return Response.json({
         credit_in_milli: 1_000_000 - net.creditMilli,
         freeze_credit_in_milli: 0,
+        dev_in_sec: 0,
+        freeze_dev_in_sec: 0,
       });
     }
     if (path.endsWith('/charge/special-amount')) return Response.json({});

@@ -8,7 +8,10 @@ const ACCOUNTS = [
   { token: 'nk-a', repo: 'acme/gateway', proxyKey: 'sk-a', branch: 'main', port: 9001 },
   { token: 'nk-b', repo: 'beta/gateway', proxyKey: 'sk-b' },
 ];
-const SETTINGS = { checkSeconds: 120, gatewayPort: 41729, models: 'deepseek-v4.1-flash', autoStart: true, gatewayKey: 'sk-cnb-secret' };
+const SETTINGS = {
+  checkSeconds: 120, gatewayPort: 41729, models: 'deepseek-v4.1-flash', autoStart: true,
+  selectedRepo: 'magical-cnb/cnb2api', gatewayKey: 'sk-cnb-secret',
+};
 
 test('明文备份：可往返，且只带白名单字段', () => {
   const doc = buildBackup({ scope: SCOPE.all, accounts: ACCOUNTS, settings: SETTINGS });
@@ -20,6 +23,9 @@ test('明文备份：可往返，且只带白名单字段', () => {
   const parsed = parseBackup(JSON.stringify(doc));
   assert.equal(parsed.accounts[0].repo, 'acme/gateway');
   assert.equal(parsed.settings.gatewayPort, 41729);
+  // 选中的工作区必须随设置备份往返，否则重装后界面会误报「没有选中工作区」
+  assert.equal(doc.data.settings.selectedRepo, 'magical-cnb/cnb2api');
+  assert.equal(parsed.settings.selectedRepo, 'magical-cnb/cnb2api');
 });
 
 test('加密备份：口令正确才解得开，口令错报明确错误', () => {

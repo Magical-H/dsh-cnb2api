@@ -11,6 +11,7 @@ import {
   parseBonus,
   settle,
   settleQuota,
+  startupQuotaCheck,
   toNumber,
 } from '../lib/quota.mjs';
 
@@ -220,3 +221,44 @@ test('提醒变量：拿不到额度时返回 null', () => {
   assert.equal(noticeVars({ ledger: { credit: null } }), null);
   assert.equal(noticeVars({ ledger: led({ total: 0, used: 0, frozen: 0, bonus: null, scale: 1000 }) }), null);
 });
+
+// —— 启动前严格额度门禁 ——
+
+const okLedger = () => ({
+  credit: { total: 1000, remain: 100 },
+  coreHours: { total: 100, remain: 10 },
+  failures: [],
+});
+
+test('startupQuotaCheck：账目齐全且有余量时放行', () => {
+  assert.deepEqual(startupQuotaCheck(okLedger()), { ok: true, reason: '', stage: 'ok' });
+});
+
+test('startupQuotaCheck：null/失败/缺失字段一律拒绝', () => {
+  assert.equal(startupQuotaCheck(null).ok, false);
+  assert.equal(startupQuotaCheck({ ...okLedger(), failures: ['quota → HTTP 500'] }).ok, false);
+  assert.equal(startupQuotaCheck({ ...okLedger(), credit: null }).ok, false);
+  assert.equal(startupQuotaCheck({ ...okLedger(), coreHours: null }).ok, false);
+  assert.equal(startupQuotaCheck({ ...okLedger(), credit: { remain: NaN } }).ok, false);
+  assert.equal(startupQuotaCheck({ ...okLedger(), coreHours: { remain: Infinity } }).ok, false);
+});
+
+test('startupQuotaCheck：credits/coreHours 为 0 时拒绝', () => {
+  const noCredit = startupQuotaCheck({ ...okLedger(), credit: { total: 1000, remain: 0 } });
+  assert.equal(noCredit.ok, false);
+  assert.match(noCredit.reason, /credits/);
+  const noHours = startupQuotaCheck({ ...okLedger(), coreHours: { total: 100, remain: 0 } });
+  assert.equal(noHours.ok, false);
+  assert.match(noHours.reason, /核时/);
+});
+
+test('startupQuotaCheck：保底线按百分比判定，0 表示不设保底', () => {
+  const thin = { ...okLedger(), credit: { total: 1000, remain: 5 } };
+  assert.equal(startupQuotaCheck(thin, 0).ok, true, '0 不设保底');
+  const blocked = startupQuotaCheck(thin, 10);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.stage, 'quota');
+  assert.match(blocked.reason, /保底线/);
+  assert.equal(startupQuotaCheck({ ...okLedger(), credit: { total: 1000, remain: 100 } }, 10).ok, true);
+});
+

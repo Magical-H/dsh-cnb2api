@@ -91,6 +91,8 @@ async function gatewayOn(options) {
     ...(options.upstreamTimeoutMs === undefined ? {} : { upstreamTimeoutMs: options.upstreamTimeoutMs }),
     ...(options.upstreamIdleMs === undefined ? {} : { upstreamIdleMs: options.upstreamIdleMs }),
     ...(options.onAccountFailure === undefined ? {} : { onAccountFailure: options.onAccountFailure }),
+    ...(options.ensureMonitor === undefined ? {} : { ensureMonitor: options.ensureMonitor }),
+    ...(options.prepareBudgetMs === undefined ? {} : { prepareBudgetMs: options.prepareBudgetMs }),
     log: () => {},
   });
   await gateway.start();
@@ -726,5 +728,229 @@ test('restart()：从未监听状态重启也能正常监听（不被上一轮 s
     assert.ok(gateway.status().port > 0, 'restart 后应拿到真实端口');
   } finally {
     await gateway.stop();
+  }
+});
+
+
+// —— 按需准备（ensureMonitor / 预算 / 候选）——
+
+test('ensureMonitor hook 在每次转发前被调用，并收到预算与截止时间', async () => {
+  const upstream = await upstreamServer();
+  const monitor = monitorStub(upstream.url);
+  const calls = [];
+  const gateway = await gatewayOn({
+    monitor,
+    prepareBudgetMs: () => 12345,
+    ensureMonitor: async (target, options) => {
+      calls.push({ identity: target.identity, ...options });
+      return { ok: true };
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    assert.equal((await fetch(`${base}/v1/models`, {
+      headers: { authorization: 'Bearer sk-local' },
+    })).status, 200);
+    assert.equal(calls.length, 1, '转发前恰好准备一次');
+    assert.equal(calls[0].identity, monitor.identity);
+    assert.ok(calls[0].budgetMs > 0 && calls[0].budgetMs <= 12345, '预算落在总预算内');
+    assert.ok(calls[0].deadlineAt > Date.now(), '截止时间尚未到');
+  } finally {
+    await gateway.stop();
+    await upstream.close();
+  }
+});
+
+test('非显式候选：主账号准备失败时切换到备用账号', async () => {
+  const alive = await upstreamServer();
+  const primary = monitorStub('http://127.0.0.1:1', { identity: 'primary', proxyKey: 'sk-1' });
+  const backup = monitorStub(alive.url, {
+    identity: 'backup', label: 'backup/cnb2api', repo: 'backup/cnb2api', proxyKey: 'sk-2',
+  });
+  const prepared = [];
+  const gateway = await gatewayOn({
+    monitor: primary,
+    pickMonitor: () => primary,
+    // fallbacks 可以返回 Promise<数组>
+    fallbacks: async () => [backup],
+    ensureMonitor: async (m) => {
+      prepared.push(m.identity);
+      return m === primary ? { ok: false, reason: '额度不足' } : { ok: true };
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    const response = await fetch(`${base}/v1/models`, { headers: { authorization: 'Bearer sk-local' } });
+    assert.equal(response.status, 200);
+    assert.deepEqual(prepared, ['primary', 'backup'], '两个候选都经过了准备');
+    assert.equal(alive.hits.length, 1, '备用账号接住了请求');
+  } finally {
+    await gateway.stop();
+    await alive.close();
+  }
+});
+
+test('显式账号不可用时直接拒绝，不尝试 fallback 也不把失败原因吞掉', async () => {
+  const alive = await upstreamServer();
+  const target = monitorStub(alive.url, {
+    identity: 'target', label: 'target/cnb2api', repo: 'target/cnb2api',
+  });
+  const backup = monitorStub(alive.url, {
+    identity: 'backup', label: 'backup/cnb2api', repo: 'backup/cnb2api',
+  });
+  const calls = [];
+  const gateway = await gatewayOn({
+    monitor: target,
+    pickMonitor: () => target,
+    fallbacks: () => [backup],
+    ensureMonitor: async (m) => {
+      calls.push(m.identity);
+      return m === target ? { ok: false, reason: 'AI credits 已用尽' } : { ok: true };
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    const response = await fetch(`${base}/v1/models`, {
+      headers: { authorization: 'Bearer sk-local', 'x-cnb2api-account': 'target/cnb2api' },
+    });
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.match(body.reason, /AI credits 已用尽/, '503 要带最后一次准备原因');
+    assert.deepEqual(calls, ['target'], '显式账号不得 fallback');
+    assert.equal(alive.hits.length, 0, '不可用时不能打到上游');
+  } finally {
+    await gateway.stop();
+    await alive.close();
+  }
+});
+
+test('预算传递：每个候选拿到的是「剩余预算」而非固定值', async () => {
+  const dead = await upstreamServer({ status: 402 });
+  const alive = await upstreamServer();
+  const a = monitorStub(dead.url, { identity: 'a', proxyKey: 'sk-1' });
+  const b = monitorStub(alive.url, { identity: 'b', proxyKey: 'sk-2' });
+  const budgets = [];
+  const gateway = await gatewayOn({
+    monitor: a,
+    pickMonitor: () => a,
+    fallbacks: () => [b],
+    prepareBudgetMs: () => 3000,
+    ensureMonitor: async (m, { budgetMs, deadlineAt }) => {
+      budgets.push({ identity: m.identity, budgetMs, deadlineAt });
+      if (m === a) await new Promise((resolve) => setTimeout(resolve, 60));
+      return { ok: true };
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    assert.equal((await fetch(`${base}/v1/models`, {
+      headers: { authorization: 'Bearer sk-local' },
+    })).status, 200);
+    assert.equal(budgets.length, 2);
+    assert.equal(budgets[0].deadlineAt, budgets[1].deadlineAt, '所有候选共享同一个截止时间');
+    assert.ok(budgets[1].budgetMs < budgets[0].budgetMs, '第二个候选拿到更少的剩余预算');
+    assert.ok(budgets[1].budgetMs <= 3000 - 50, '第一候选消耗的时间被扣掉');
+  } finally {
+    await gateway.stop();
+    await dead.close();
+    await alive.close();
+  }
+});
+
+test('预算耗尽时不再尝试后续候选，503 说明原因', async () => {
+  const upstream = await upstreamServer();
+  const a = monitorStub(upstream.url, { identity: 'a' });
+  const b = monitorStub(upstream.url, { identity: 'b' });
+  const calls = [];
+  const gateway = await gatewayOn({
+    monitor: a,
+    pickMonitor: () => a,
+    fallbacks: () => [b],
+    prepareBudgetMs: () => 0,
+    ensureMonitor: async (m) => { calls.push(m.identity); return { ok: true }; },
+  });
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    const response = await fetch(`${base}/v1/models`, { headers: { authorization: 'Bearer sk-local' } });
+    assert.equal(response.status, 503);
+    assert.match((await response.json()).reason, /预算已耗尽/);
+    assert.deepEqual(calls, [], '零预算不应该准备任何账号');
+    assert.equal(upstream.hits.length, 0);
+  } finally {
+    await gateway.stop();
+    await upstream.close();
+  }
+});
+
+test('响应头发出后不再切换账号（ensureMonitor 也不能触发第二次准备）', async () => {
+  const half = http.createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write('data: {"i":0}\n\n');
+    setTimeout(() => request.socket.destroy(), 30);
+  });
+  await new Promise((resolve) => half.listen(0, '127.0.0.1', resolve));
+  const backup = await upstreamServer();
+  const primary = monitorStub(`http://127.0.0.1:${half.address().port}`);
+  const prepared = [];
+  const gateway = await gatewayOn({
+    monitor: primary,
+    pickMonitor: () => primary,
+    fallbacks: () => [monitorStub(backup.url)],
+    ensureMonitor: async (m) => { prepared.push(m.identity); return { ok: true }; },
+  });
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    const response = await fetch(`${base}/v1/s`, { headers: { authorization: 'Bearer sk-local' } });
+    let broke = false;
+    try { for await (const _c of response.body) { /* 读到断 */ } } catch { broke = true; }
+    assert.equal(broke, true);
+    assert.equal(prepared.length, 1, '流中途断开不能触发第二次准备');
+    assert.equal(backup.hits.length, 0, '响应头已发出，不能切换账号');
+  } finally {
+    await gateway.stop();
+    await new Promise((resolve) => half.close(resolve));
+    await backup.close();
+  }
+});
+
+test('旧行为兼容：未提供 ensureMonitor 时照常转发', async () => {
+  const upstream = await upstreamServer();
+  const monitor = monitorStub(upstream.url);
+  // 直接 createGateway，不传 ensureMonitor / prepareBudgetMs
+  const gateway = createGateway({
+    pickMonitor: () => monitor,
+    getKey: () => 'sk-local',
+    getHost: () => '127.0.0.1',
+    getPort: () => 0,
+  });
+  await gateway.start();
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    const response = await fetch(`${base}/v1/models`, { headers: { authorization: 'Bearer sk-local' } });
+    assert.equal(response.status, 200, '默认 ensureMonitor 应视为账号可用');
+    assert.deepEqual((await response.json()).data.map((r) => r.id), ['deepseek-v4.1-flash']);
+  } finally {
+    await gateway.stop();
+    await upstream.close();
+  }
+});
+
+test('默认预算是 90 秒：ensureMonitor 收到约 90000ms 的预算', async () => {
+  const upstream = await upstreamServer();
+  const monitor = monitorStub(upstream.url);
+  let seen = 0;
+  const gateway = await gatewayOn({
+    monitor,
+    ensureMonitor: async (_m, { budgetMs }) => { seen = budgetMs; return { ok: true }; },
+  });
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    assert.equal((await fetch(`${base}/v1/models`, {
+      headers: { authorization: 'Bearer sk-local' },
+    })).status, 200);
+    assert.ok(seen > 89000 && seen <= 90000, `默认预算应在 90000ms 附近，实际 ${seen}`);
+  } finally {
+    await gateway.stop();
+    await upstream.close();
   }
 });

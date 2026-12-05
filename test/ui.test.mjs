@@ -278,6 +278,7 @@ const SAMPLE = {
   autoStart: true,
   locale: 'auto',
   models: 'deepseek-v4.1-flash',
+  startupWaitSeconds: 90,
 };
 
 test('状态面板不在对话区', () => {
@@ -527,6 +528,7 @@ test('配置表单：保存是一次原子写入，形状与 Config.accounts 一
   const byPath = Object.fromEntries(writes[0].map((op) => [op.path.join('.'), op.value]));
   assert.deepEqual(byPath.accounts.map((row) => row.repo), ['acme/gateway', 'beta/gateway']);
   assert.equal(byPath.checkSeconds, 60);
+  assert.equal(byPath.startupWaitSeconds, 90);
   assert.equal(byPath.autoStart, true);
   assert.ok(!('branch' in byPath.accounts[0]), '空的可选字段不进配置');
 });
@@ -791,7 +793,7 @@ test('状态面板：操作按钮先弹菜单，确认后才请求切换', async
   rows2.forEach((r) => r.props.onPointerEnter?.());
   flat2 = flatten(rt2.render(view2.type, view2.props), rt2);
   const actionBtns2 = nodesOf(flat2, ['button']).filter((b) => b.props['aria-label'] === '操作');
-  actionBtns2[1].props.onClick();
+  actionBtns2[0].props.onClick();
   const flat3 = flatten(rt2.render(view2.type, view2.props), rt2);
   const disabled = nodesOf(flat3, ['button']).filter((b) => b.kids.join('') === '切换' || b.kids.join('') === '关闭');
   const disabledForSelected = disabled.filter((b) => b.props.disabled === true);
@@ -825,7 +827,7 @@ test('状态面板：操作按钮先弹菜单，确认后才请求切换', async
   assert.equal(usableStopped.length, 1, '未选中且已停止的工作区仅允许切换，不允许关闭');
 });
 
-test('状态面板：没有选中工作区时显示简明警告', async () => {
+test('状态面板：持续没有选中工作区时才显示简明警告', async () => {
   const rt = runtime();
   const payload = { configured: true, selected: null, accounts: [] };
   const { panel } = mount('dsh-cnb2api', {
@@ -837,6 +839,103 @@ test('状态面板：没有选中工作区时显示简明警告', async () => {
   await new Promise((resolve) => { setTimeout(resolve, 20); });
   const flat = flatten(openPanel(rt, panel), rt);
   assert.match(JSON.stringify(flat), /没有选中工作区 · 网关暂不可用/);
+});
+
+test('状态面板：selected 尚未同步时，有 active 账号就不误报空选', async () => {
+  const rt = runtime();
+  const payload = {
+    configured: true,
+    selected: null,
+    accounts: [{
+      label: 'magical-cnb/cnb2api', state: 'ready', badge: 'ok', usable: true, active: true,
+      credit: null, coreHours: null,
+    }],
+  };
+  const { panel } = mount('dsh-cnb2api', {
+    React: rt.React,
+    fetchImpl: async () => ({ ok: true, json: async () => payload }),
+  });
+  const view = panel({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
+  rt.render(view.type, view.props);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const flat = flatten(openPanel(rt, panel), rt);
+  const text = JSON.stringify(flat);
+  assert.equal(/没有选中工作区/.test(text), false, 'active 账号存在时不该误报');
+  assert.match(text, /当前/, '当前账号徽标保留');
+  // 用户明确要求：canSwitch = !selected，当前账号仍不能重新切换。
+  const source = fs.readFileSync(BUNDLE, 'utf8');
+  const row = source.slice(source.indexOf('function AccountRow('), source.indexOf('function CopyButton('));
+  assert.match(row, /const canSwitch = !selected/, '当前账号仍禁止重新切换');
+});
+
+test('状态面板：账号正在启动时即使 selected 为空也不误报空选', async () => {
+  const rt = runtime();
+  for (const stage of ['starting', 'quota', 'checking', 'waiting']) {
+    const payload = {
+      configured: true,
+      selected: null,
+      accounts: [{
+        label: 'magical-cnb/cnb2api', state: 'starting', badge: 'starting', usable: true,
+        active: false, startupStage: stage,
+        credit: null, coreHours: null,
+      }],
+    };
+    const { panel } = mount('dsh-cnb2api', {
+      React: rt.React,
+      fetchImpl: async () => ({ ok: true, json: async () => payload }),
+    });
+    const view = panel({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
+    rt.render(view.type, view.props);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    const text = JSON.stringify(flatten(openPanel(rt, panel), rt));
+    assert.equal(/没有选中工作区/.test(text), false, `启动阶段 ${stage} 不该误报空选`);
+  }
+});
+
+test('状态面板：启动结果 note 固定在面板级并带操作结果前缀', async () => {
+  const rt = runtime();
+  const payload = {
+    configured: true, selected: 'a/one', selectedLabel: 'a | one',
+    accounts: [
+      { label: 'a | one', state: 'ready', badge: 'ok', usable: true, active: true, credit: null, coreHours: null },
+      { label: 'b | two', state: 'stopped', badge: 'stopped', usable: false, active: false, credit: null, coreHours: null },
+    ],
+    gateway: { listening: false },
+  };
+  let startCount = 0;
+  const { panel } = mount('dsh-cnb2api', {
+    React: rt.React,
+    fetchImpl: async (url) => {
+      if (String(url).includes('/cnb2api/start?')) {
+        startCount += 1;
+        return { ok: true, json: async () => ({ ok: true }) };
+      }
+      return { ok: true, json: async () => payload };
+    },
+  });
+  const view = panel({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
+  rt.render(view.type, view.props);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const tree = flatten(openPanel(rt, panel), rt);
+  const rows = nodesOf(tree, ['div']).filter((n) => n.props.className === 'cnb2api-row');
+  rows.forEach((r) => r.props.onPointerEnter?.());
+  openPanel(rt, panel);
+  const actionBtns = nodesOf(flatten(rt.render(view.type, view.props), rt), ['button'])
+    .filter((b) => b.props['aria-label'] === '操作');
+  actionBtns[1].props.onClick();
+  const menu = flatten(rt.render(view.type, view.props), rt);
+  const switchBtn = nodesOf(menu, ['button']).find((b) => b.kids.join('') === '切换' && b.props.disabled !== true);
+  switchBtn.props.onClick({ currentTarget: { getBoundingClientRect: () => ({ right: 100, bottom: 50 }) }, stopPropagation() {} });
+  const confirm = nodesOf(flatten(rt.render(view.type, view.props), rt), ['button'])
+    .find((b) => b.kids.join('') === '确认');
+  await confirm.props.onClick();
+  assert.equal(startCount, 0, '切换测试不应触发启动接口');
+  const flat = flatten(rt.render(view.type, view.props), rt);
+  const notes = nodesOf(flat, ['p']).filter((n) => String(n.props.className || '').includes('cnb2api-action-note'));
+  assert.equal(notes.length, 1, '操作结果 note 应只有面板级一处');
+  assert.match(notes[0].kids.join(''), /^操作结果：/);
+  const output = JSON.stringify(flat);
+  assert.ok(output.indexOf('操作结果') > output.indexOf('网关'), '操作结果应位于网关区块之后，不夹在账号行之间');
 });
 
 test('文案：代码里引用的每个 t.* 键都在两个语言表里存在', () => {
@@ -924,7 +1023,7 @@ test('状态面板：标出当前在用与不可用的账号', async () => {
     return out;
   };
   const text = collectText(flatten(filled, rt)).join(' ');
-  assert.match(text, /当前/, '要能看出哪个账号正在承接请求');
+  assert.match(text, /只有这一个账号能接住请求/, '当前账号由摘要/圆点表达，不再重复挂“当前”徽标');
   assert.match(text, /只有这一个账号能接住请求/, '只有一个可用时要直说');
   assert.match(text, /冷却 42s/, '冷却中的账号要显示剩余时间');
   // 可用账号不该再挂「可用」徽标：圆点已经说了同一句话
@@ -1027,9 +1126,12 @@ test('刷新是图标按钮，与标题行体量相称', () => {
   const at = source.indexOf('title: t.panel.refresh');
   assert.ok(at > 0, '刷新按钮要有 title');
   const icon = source.lastIndexOf('cnb2api-btn-icon', at);
-  const block = source.slice(icon, at + 200);
+  const block = source.slice(icon, at + 500);
   assert.match(block, /cnb2api-btn-icon/, '刷新按钮要带图标样式');
   assert.match(block, /↻/, '图标用 ↻');
+  assert.match(block, /disabled: reloading \|\| phase === 'loading'/, '刷新中禁止重复点击');
+  assert.match(block, /data-spin/, '刷新中图标转圈');
+  assert.match(source, /@keyframes cnb2api-spin/, '要有旋转动画');
 });
 
 test('徽标与行内按钮等高', () => {
@@ -1143,7 +1245,7 @@ test('低于保底线时只显示「已停用」，不叠加状态徽标', () =>
   // 否则会同时出现「就绪」和「已停用」，自相矛盾。
   const source = fs.readFileSync(BUNDLE, 'utf8');
   const row = source.slice(source.indexOf('function AccountRow('), source.indexOf('The workspace panel contributed'));
-  assert.match(row, /account\.usable === false && !account\.belowFloor/, '异常徽标要排除保底停用');
+  assert.match(row, /const statusBadge = coolingLeft > 0/, '异常徽标要按冷却/停用/不可达顺序只取一个');
   assert.match(row, /account\.belowFloor[\s\S]{0,220}?t\.form\.belowFloor/, '要有「已停用」徽标');
 });
 
@@ -1617,7 +1719,7 @@ test('分组折叠不影响字段渲染：所有表单控件仍在（折叠只�
   const ids = new Set(nodesOf(tree, ['input', 'select']).map((n) => String(n.props.id || '')));
   // 余额/其它/备份三组折叠后，控件仍必须在 DOM 里，否则展开后是空的
   const expected = [
-    'cnb2api-interval', 'cnb2api-autostart', 'cnb2api-host', 'cnb2api-gwport', 'cnb2api-gwkey',
+    'cnb2api-interval', 'cnb2api-startup-wait', 'cnb2api-autostart', 'cnb2api-host', 'cnb2api-gwport', 'cnb2api-gwkey',
     'cnb2api-floor', 'cnb2api-low', 'cnb2api-lowmsg', 'cnb2api-autopublish',
     'cnb2api-models', 'cnb2api-locale', 'cnb2api-backup-scope', 'cnb2api-backup-pass', 'cnb2api-webdav-url',
   ];
@@ -1638,4 +1740,65 @@ test('轮询收敛：共享单轮询，周期只读快照，仅首挂/刷新才 
   assert.match(timerBlock, /read\(false\)/, '周期轮询不能带 probe');
   // probe 只在首个订阅者出现（挂载）时补一次。
   assert.match(source, /if \(subscribers\.size === 1\) read\(true\)/, '首个订阅者才补一次 probe');
+});
+
+test('配置表单：启动等待预算默认 90，范围 30–180 且参与保存与比较', async () => {
+  const rt = runtime();
+  const { component, writes } = mount('dsh-cnb2api', { React: rt.React, formValue: { accounts: [{ token: 'nk-a', repo: 'acme/gateway', proxyKey: 'sk-a' }], checkSeconds: 120, autoStart: true, locale: 'auto', models: 'deepseek-v4.1-flash' } });
+  const page = rt.render(component, { view: 'page' });
+  let tree = flatten(rt.render(page.type, page.props), rt);
+  const waitInput = nodesOf(tree, ['input']).find((node) => node.props.id === 'cnb2api-startup-wait');
+  assert.ok(waitInput, '配置页应有 startupWaitSeconds 数字字段');
+  assert.equal(waitInput.props.type, 'number');
+  assert.equal(waitInput.props.min, 30);
+  assert.equal(waitInput.props.max, 180);
+  assert.equal(waitInput.props.value, '90', '缺省应为 90 秒');
+
+  // 只改预算就能保存，序列化里带上该字段
+  waitInput.props.onChange({ target: { value: '120' } });
+  tree = flatten(rt.render(page.type, page.props), rt);
+  const save = nodesOf(tree, ['button']).find((node) => node.kids.join('') === '保存');
+  assert.equal(save.props.disabled, false, '只改预算也应可保存');
+  await save.props.onClick();
+  const byPath = Object.fromEntries(writes[0].map((op) => [op.path.join('.'), op.value]));
+  assert.equal(byPath.startupWaitSeconds, 120);
+  // 超范围时拦住并提示；合法区间内（含边界）不被拦
+  const afterSave = flatten(rt.render(page.type, page.props), rt);
+  nodesOf(afterSave, ['input']).find((node) => node.props.id === 'cnb2api-startup-wait').props.onChange({ target: { value: '200' } });
+  const bad = flatten(rt.render(page.type, page.props), rt);
+  const badWait = nodesOf(bad, ['input']).find((node) => node.props.id === 'cnb2api-startup-wait');
+  assert.equal(badWait.props['aria-invalid'], 'true', '超范围时字段应标红');
+  assert.match(JSON.stringify(bad), /30–180/);
+  nodesOf(bad, ['input']).find((node) => node.props.id === 'cnb2api-startup-wait').props.onChange({ target: { value: '180' } });
+  const good = flatten(rt.render(page.type, page.props), rt);
+  assert.equal(nodesOf(good, ['input']).find((node) => node.props.id === 'cnb2api-startup-wait').props['aria-invalid'], undefined, '180 秒是合法上界');
+});
+
+test('状态阶段：宿主提供 startupStage 时显示中文/英文文案，未提供更兼容', async () => {
+  const payload = {
+    configured: true, selected: 'a/one',
+    accounts: [
+      { label: 'a/one', state: 'starting', badge: 'starting', usable: true, active: true, startupStage: 'quota', credit: null, coreHours: null },
+      { label: 'b/two', state: 'stopped', badge: 'stopped', usable: false, active: false, startupStage: 'blocked', startupStageText: '额度不足 · 等待补额', credit: null, coreHours: null },
+      { label: 'c/three', state: 'stopped', badge: 'stopped', usable: false, active: false, credit: null, coreHours: null },
+    ],
+  };
+  const rt = runtime();
+  const { panel } = mount('dsh-cnb2api', { React: rt.React, fetchImpl: async () => ({ ok: true, json: async () => payload }) });
+  const view = panel({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
+  rt.render(view.type, view.props);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const text = JSON.stringify(flatten(openPanel(rt, panel), rt));
+  assert.ok(text.includes('正在检查额度'), '应显示第一个账号的额度检查阶段');
+  // 第二个账号同时有 startupStageText 与 unusable：只显示一个最准确的状态标签。
+  assert.equal(text.includes('额度不足 · 等待补额'), false, 'unusable 状态应压过阶段文本');
+  const badges = [...text.matchAll(/cnb2api-badge/g)].length;
+  assert.equal(badges, 3, '三个异常账号各显示一个状态徽标');
+  // 没有 startupStage 的账号不显示阶段徽标
+  const noStage = text.slice(text.indexOf('c/three'));
+  assert.equal(noStage.includes('启动受阻'), false, '没有阶段字段时不应显示阶段文案');
+  // 英文字典里也有七个阶段键
+  const source = fs.readFileSync(BUNDLE, 'utf8');
+  const en = source.slice(source.indexOf('const EN = {'), source.indexOf('const EN = {') + 9000);
+  for (const word of ['Checking credits', 'Waiting for readiness', 'Start blocked']) assert.ok(en.includes(word), `英文阶段文案 ${word} 缺失`);
 });

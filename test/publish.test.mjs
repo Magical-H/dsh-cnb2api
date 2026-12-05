@@ -50,7 +50,7 @@ test('路由配置：每个模型声明图片输入与推理档位', () => {
   const profile = routeProfile({ baseURL: 'http://x/v1', models: ['m1', 'm2'] });
   for (const row of profile.models) {
     assert.deepEqual(row.input, ['text', 'image']);
-    assert.deepEqual(row.reasoningEfforts, { off: null, low: 'low', medium: 'medium', high: 'high' });
+    assert.deepEqual(row.reasoningEfforts, { off: null, low: 'low', high: 'high', max: 'max' });
   }
   // 每个模型独立副本，改一个不影响另一个
   profile.models[0].input.push('audio');

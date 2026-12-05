@@ -1,6 +1,6 @@
 {
   "name": "dsh-cnb2api",
-  "version": "0.9.16",
+  "version": "0.9.17",
   "description": "Uses the cnb2api gateway in your own CNB workspace as a DSH model provider: follows the address that changes on every restart, restarts a stopped workspace, and shows its AI credits and core-hours.",
   "license": "MIT",
   "author": "ikoude",
@@ -60,5 +60,21 @@
   "homepage": "https://github.com/ikoude/dsh-cnb2api",
   "bugs": {
     "url": "https://github.com/ikoude/dsh-cnb2api/issues"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-agent": "0.1.0-rc.6",
+    "@deepseek-ai/dsh-attachment": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-brand": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-code-runtime": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-invariants": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-llm": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-scope": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-session": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-system-prompt": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-timeout": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-tools": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-user-approval": "0.0.1-rc.1",
+    "@deepseek-ai/schemastery": "3.19.0"
   }
 }

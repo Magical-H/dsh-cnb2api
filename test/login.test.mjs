@@ -173,9 +173,12 @@ test('PROXY_KEY 校验：上游非鉴权错误翻成人话，不再抛 Reference
   });
   globalThis.fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
-    // 工作区详情给出网关地址
-    if (url.pathname.includes('/workspace/detail/')) {
-      return Response.json({ webide: `${gateway}/x` });
+    // 工作区日志给出网关地址（detail 不再作为地址来源）
+    if (url.pathname.includes('/build/runner/download/log/')) {
+      return new Response(`PROXY_URI=${gateway}`);
+    }
+    if (url.pathname.includes('/build/logs/stage/')) {
+      return Response.json({ content: [] });
     }
     // 探测：健康检查通过，模型接口回 500
     if (url.origin === new URL(gateway).origin) {
@@ -201,7 +204,8 @@ test('PROXY_KEY 校验：上游 OpenAI 风格嵌套 error 不渲染成 [object O
   const base = backend({ repos: [{ path: repo }], workspaces: [{ sn: 'ws-1', status: 'running', slug: repo }] });
   globalThis.fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
-    if (url.pathname.includes('/workspace/detail/')) return Response.json({ webide: `${gateway}/x` });
+    if (url.pathname.includes('/build/runner/download/log/')) return new Response(`PROXY_URI=${gateway}`);
+    if (url.pathname.includes('/build/logs/stage/')) return Response.json({ content: [] });
     if (url.origin === new URL(gateway).origin) {
       if (url.pathname === '/health') return Response.json({ status: 'ok' });
       if (url.pathname === '/v1/models') return new Response('{"error":{"message":"bad gateway upstream"}}', { status: 502 });
