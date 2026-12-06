@@ -51,7 +51,7 @@ function fakeNet(net, realFetch) {
     if (path === '/user') return Response.json({ id: 7, username: 'alice' });
     if (path === '/user/repos') return Response.json([]);
     if (path === '/user/groups') return Response.json([]);
-    if (path.endsWith('/workspace/start')) return Response.json({ ok: true });
+    if (path.endsWith('/workspace/start')) { net.hits.push({ path: 'START' }); return Response.json({ ok: true }); }
     const log = path.match(/\/build\/runner\/download\/log\/(.+)-001$/);
     if (log) return new Response(net.logs[decodeURIComponent(log[1])] ?? '', { status: 200 });
     if (path.includes('/workspace/detail/')) return new Response('{}', { status: 404 });
@@ -263,5 +263,37 @@ test('端到端：低于保底线时点「启动」立刻被拒，不挂在 90 �
     assert.ok(Date.now() - started < 5000, '必须立刻返回，不能挂在等待就绪上');
   } finally {
     await host.dispose();
+  }
+});
+
+test('端到端：空选且工作区停止时，网关请求触发按需启动而非秒级 503', async () => {
+  const net = {
+    records: [{ sn: 'sn-1', status: 'closed', slug: 'acme/gateway', branch: 'main', create_time: new Date().toISOString() }],
+    logs: {},
+    workspaces: {},
+    creditMilli: 500_000,
+    hits: [],
+  };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = fakeNet(net, realFetch);
+  const host = mount({
+    accounts: [{ token: 'nk-a', repo: 'acme/gateway', proxyKey: 'sk-up' }],
+    gatewayKey: 'sk-flow',
+    creditFloorPercent: 1,
+    selectedRepo: '',
+    startupWaitSeconds: 30,
+  });
+  try {
+    const status = await waitListening(host);
+    await sleep(200);
+    const base = `http://127.0.0.1:${status.gateway.port}`;
+    const request = fetch(`${base}/v1/models`, { headers: { authorization: 'Bearer sk-flow' } });
+    // START 在 ensureReady 的等待之前提交；等它出现即可，不必耗尽 30 秒预算。
+    for (let i = 0; i < 100 && !net.hits.some((h) => h.path === 'START'); i += 1) await sleep(20);
+    assert.ok(net.hits.some((h) => h.path === 'START'), '应提交按需启动');
+    request.catch(() => {}); // 请求会等到预算结束，这里不挂住测试。
+  } finally {
+    await host.dispose();
+    globalThis.fetch = realFetch;
   }
 });

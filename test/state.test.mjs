@@ -18,6 +18,8 @@ const facts = (over) => ({
   creditExhausted: false,
   broken: false,
   starting: false,
+  lastCheckedAt: 1,
+  checking: false,
   ...over,
 });
 
@@ -105,4 +107,10 @@ test('每个状态码都有各自的徽标，没有共用兜底', () => {
 test('还没查到结论时显示「识别中」，不是「未知」', () => {
   assert.equal(stateOf({ ...facts(), lifecycle: null }), STATE.unknown);
   assert.equal(badgeOf(STATE.unknown), 'checking');
+});
+
+test('首次巡检前与巡检进行中都不把默认 absent 误报成「未建」', () => {
+  assert.equal(stateOf(facts({ lifecycle: LIFECYCLE.absent, reachable: false, lastCheckedAt: 0 })), STATE.unknown);
+  assert.equal(stateOf(facts({ lifecycle: LIFECYCLE.absent, reachable: false, lastCheckedAt: 1, checking: true })), STATE.unknown);
+  assert.equal(stateOf(facts({ lifecycle: LIFECYCLE.absent, reachable: false, lastCheckedAt: 1, checking: false })), STATE.absent);
 });

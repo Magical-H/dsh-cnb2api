@@ -407,3 +407,25 @@ test('宿主重启式配置读取：selectedRepo 可恢复选中工作区', asyn
   early.dispose();
   host.dispose();
 });
+
+test('空选时仍选中额度充足的停止工作区，供网关按需启动', async () => {
+  const net = backend({
+    workspaces: [{ sn: 'sn-1', status: 'closed', slug: 'magical-cnb/cnb2api', branch: 'main' }],
+    quota: { credit_in_milli: { total: 100000 }, dev_in_sec: { total: 360000 } },
+    volume: { credit_in_milli: 50000, freeze_credit_in_milli: 0, dev_in_sec: 0, freeze_dev_in_sec: 0 },
+  });
+  globalThis.fetch = net.impl;
+  const host = mount({
+    accounts: [{ token: 'nk-a', repo: 'magical-cnb/cnb2api', proxyKey: 'sk-a' }],
+    gatewayKey: 'sk-flow',
+    creditFloorPercent: 1,
+  });
+  try {
+    await wait(120);
+    const body = await call(host.route('/cnb2api/status'));
+    assert.match(body.selectedLabel || '', /magical-cnb\/cnb2api/, '停止但额度充足的工作区应被选中，交给网关按需启动');
+    assert.equal(body.accounts[0].state, 'stopped');
+  } finally {
+    host.dispose();
+  }
+});

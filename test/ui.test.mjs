@@ -611,7 +611,7 @@ test('状态面板：没有账号时引导去配置', async () => {
   });
   const view = panel({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
   const first = rt.render(view.type, view.props);
-  assert.match(JSON.stringify(first), /读取中/, '首帧应当是读取中');
+  assert.match(JSON.stringify(first), /正在加载工作区状态/, '首帧应明确提示正在加载工作区状态');
 
   await new Promise((resolve) => { setTimeout(resolve, 20); });
   const after = rt.render(view.type, view.props);
@@ -665,6 +665,25 @@ test('状态面板：有账号时逐个列出并给出徽标', async () => {
   // 启动入口已收敛到操作菜单，账号行不再重复显示
   const starts = collect(filled, ['button'], rt).filter((node) => node.kids.join('') === '启动');
   assert.equal(starts.length, 0);
+});
+
+test('状态面板：首次巡检前显示检测中，不误报未建', async () => {
+  const rt = runtime();
+  const payload = {
+    configured: true,
+    accounts: [{
+      label: 'alice | acme/gateway', state: 'unknown', badge: 'checking', action: 'none',
+      usable: false, active: true, lastCheckedAt: null,
+      detail: '', note: null, credit: null, coreHours: null,
+    }],
+  };
+  const { panel } = mount('dsh-cnb2api', { React: rt.React, fetchImpl: async () => ({ ok: true, json: async () => payload }) });
+  const view = panel({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
+  rt.render(view.type, view.props);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const text = JSON.stringify(flatten(openPanel(rt, panel), rt));
+  assert.match(text, /检测中/, '首次巡检前应显示检测中');
+  assert.doesNotMatch(text, /未建/, '首次巡检前不该误报未建');
 });
 
 test('状态面板：不可用的账号只显示一行错误，不重复令牌原因', async () => {

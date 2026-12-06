@@ -166,6 +166,21 @@ test('停机巡检也会查额度：面板要能说清为什么起不来', async
   assert.equal(monitor.creditExhausted, true, '额度用尽这个事实要拿到');
 });
 
+test('快照在巡检期间标记 checking，完成后清除', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'running', slug: 'acme/gateway', branch: 'main' } });
+  const originalPick = cnb.pickWorkspace;
+  cnb.pickWorkspace = async (...args) => { await gate; return originalPick.apply(cnb, args); };
+  const monitor = makeMonitor(cnb);
+  const flight = monitor.sync('probe');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(monitor.snapshot().checking, true, '巡检未完成时快照应标记 checking');
+  release();
+  await flight;
+  assert.equal(monitor.snapshot().checking, false, '巡检完成后应清除 checking');
+});
+
 test('巡检不提交启动，但 ensureReady 手动/按需仍可启动', async () => {
   const cnb = fakeCnb({ record: { sn: 'sn-1', status: 'closed' } });
   const monitor = makeMonitor(cnb, {}, { autoStart: false });

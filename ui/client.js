@@ -36,7 +36,7 @@ window.__ModuleLoader__.load({
       panel: {
         title: '工作区状态',
         empty: '尚未配置账号 · 在「设置 → 插件 → CNB2API」的详情页里填写 CNB 访问令牌与组织/仓库',
-        loading: '读取中…',
+        loading: '正在加载工作区状态…（首次启动可能需要几十秒）',
         failed: '读不到状态',
         stale: '上次读数',
         refresh: '刷新',
@@ -87,7 +87,7 @@ window.__ModuleLoader__.load({
       },
       state: {
         ready: '就绪', noCredit: '额度用尽', unreachable: '地址不通', stopped: '已停止',
-        absent: '无工作区', starting: '启动中', misconfigured: '配置有问题', unknown: '识别中',
+        absent: '无工作区', starting: '启动中', misconfigured: '配置有问题', unknown: '检测中',
       },
       startupStage: {
         idle: '空闲', quota: '正在检查额度', checking: '正在检查状态', starting: '正在启动',
@@ -95,7 +95,7 @@ window.__ModuleLoader__.load({
       },
       badge: {
         ok: '可用', noCredit: '无额', offline: '掉线', stopped: '停止',
-        absent: '未建', starting: '启动', error: '异常', checking: '识别', unknown: '未知',
+        absent: '未建', starting: '启动', error: '异常', checking: '检测中', unknown: '检测中',
       },
       form: {
         title: 'CNB 账号',
@@ -277,7 +277,7 @@ window.__ModuleLoader__.load({
       panel: {
         title: 'Workspace status',
         empty: 'No account yet · add a CNB access token and an org/repo on the CNB2API page (Settings → Plugins)',
-        loading: 'Loading…',
+        loading: 'Loading workspace status… (first start can take tens of seconds)',
         failed: 'Status unavailable',
         stale: 'last reading',
         refresh: 'Refresh',
@@ -328,7 +328,7 @@ window.__ModuleLoader__.load({
       },
       state: {
         ready: 'Ready', noCredit: 'No credit', unreachable: 'Unreachable', stopped: 'Stopped',
-        absent: 'No workspace', starting: 'Starting', misconfigured: 'Misconfigured', unknown: 'Checking',
+        absent: 'No workspace', starting: 'Starting', misconfigured: 'Misconfigured', unknown: 'Checking workspace',
       },
       startupStage: {
         idle: 'Idle', quota: 'Checking credits', checking: 'Checking workspace', starting: 'Starting',
@@ -336,7 +336,7 @@ window.__ModuleLoader__.load({
       },
       badge: {
         ok: 'Ready', noCredit: 'No credit', offline: 'Offline', stopped: 'Stopped',
-        absent: 'None', starting: 'Starting', error: 'Error', checking: 'Checking', unknown: 'Unknown',
+        absent: 'None', starting: 'Starting', error: 'Error', checking: 'Checking', unknown: 'Checking',
       },
       form: {
         title: 'CNB accounts',
