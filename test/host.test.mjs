@@ -395,5 +395,15 @@ test('宿主重启式配置读取：selectedRepo 可恢复选中工作区', asyn
   // selected 是内部 identity（token 指纹@仓库），selectedLabel 才含仓库名
   assert.match(body.selected, /@magical-cnb\/cnb2api$/);
   assert.match(body.selectedLabel, /magical-cnb\/cnb2api/);
+
+  // 未就绪的首次快照不能把恢复出来的选择清空（重装后最早的状态读取早于巡检）。
+  const early = mount({
+    accounts: [{ token: 'nk-a', repo: 'magical-cnb/cnb2api', proxyKey: 'sk-a' }],
+    selectedRepo: 'magical-cnb/cnb2api',
+  });
+  const earlyBody = await call(early.route('/cnb2api/status'));
+  assert.match(earlyBody.selected, /@magical-cnb\/cnb2api$/);
+  assert.match(earlyBody.selectedLabel, /magical-cnb\/cnb2api/);
+  early.dispose();
   host.dispose();
 });

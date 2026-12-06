@@ -825,6 +825,36 @@ test('状态面板：操作按钮先弹菜单，确认后才请求切换', async
   const stoppedMenu = nodesOf(flat5, ['button']).filter((b) => b.kids.join('') === '切换' || b.kids.join('') === '关闭');
   const usableStopped = stoppedMenu.filter((b) => b.props.disabled !== true);
   assert.equal(usableStopped.length, 1, '未选中且已停止的工作区仅允许切换，不允许关闭');
+
+  // 定时巡检把快照从 stopped 更新为 running 后，即使旧的 manualStopped 仍在，
+  // stopAllowed 也必须让“关闭”按钮恢复可用。
+  const livePayload = {
+    configured: true, selected: 'a/one', selectedLabel: 'a | one',
+    accounts: [
+      { ...payload.accounts[0], active: true, stopAllowed: false },
+      { ...payload.accounts[1], active: false, state: 'ready', manualStopped: true, stopAllowed: true },
+    ],
+  };
+  const rt4 = runtime();
+  const { panel: panel4 } = mount('dsh-cnb2api', {
+    React: rt4.React,
+    fetchImpl: async () => ({ ok: true, json: async () => livePayload }),
+  });
+  const view4 = panel4({ subject: { kind: 'bundle', pkg: { name: 'dsh-cnb2api' } } });
+  rt4.render(view4.type, view4.props);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  let flat6 = flatten(openPanel(rt4, panel4), rt4);
+  const rows4 = nodesOf(flat6, ['div']).filter((n) => n.props.className === 'cnb2api-row');
+  rows4.forEach((r) => r.props.onPointerEnter?.());
+  flat6 = flatten(rt4.render(view4.type, view4.props), rt4);
+  const actionBtns4 = nodesOf(flat6, ['button']).filter((b) => b.props['aria-label'] === '操作');
+  actionBtns4[1].props.onClick({ currentTarget: { getBoundingClientRect: () => ({ right: 100, bottom: 50 }) } });
+  const flat7 = flatten(rt4.render(view4.type, view4.props), rt4);
+  const stopBtns = nodesOf(flat7, ['button']).filter((b) => b.kids.join('') === '关闭');
+  assert.ok(
+    stopBtns.some((b) => b.props.disabled !== true),
+    '快照变为 running 后应有至少一个关闭按钮恢复可用',
+  );
 });
 
 test('状态面板：持续没有选中工作区时才显示简明警告', async () => {

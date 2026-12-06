@@ -1078,8 +1078,11 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
       const selected = account.active === true;
       // 当前账号只能保持当前态，不能再对自己切换；其余账号（含启动中）可以切。
       const canSwitch = !selected;
-      const canStop = !selected && account.state !== 'absent'
-        && account.state !== 'stopped' && account.manualStopped !== true;
+      // manualStopped 只表示“巡检不要自动拉起”，不能阻止用户手动关闭一个实际在运行的工作区。
+      // 新快照带 stopAllowed（由 lifecycle 派生）；旧快照继续按 state 兜底。
+      const canStop = !selected && (typeof account.stopAllowed === 'boolean'
+        ? account.stopAllowed
+        : account.state !== 'absent' && account.state !== 'stopped');
 
       // 点击页面其它位置关闭菜单。菜单 panel 自己有 stopPropagation，不会被这里关掉。
       useEffect(() => {
