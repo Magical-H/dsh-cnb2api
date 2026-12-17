@@ -338,8 +338,15 @@ x-cnb2api-credit-low:    1
 
 ## 开发
 
+协作规范与提交前门禁见 [docs/development/](docs/development/)：
+
+- [CONTEXT.md](docs/development/CONTEXT.md)：架构、接口、开发状态与交接模板。
+- [BRANCHING.md](docs/development/BRANCHING.md)：分支与合并规则。
+- [DEV-CHECK.md](docs/development/DEV-CHECK.md)：提交前门禁说明。
+
 ```bash
 npm test
+node scripts/dev-check.mjs
 ```
 
 代码分层，每层只依赖其下层：

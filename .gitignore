@@ -1,3 +1,12 @@
 node_modules/
 .DS_Store
 *.log
+
+# 本地构建产物与临时文件（勿提交）
+dist/
+*.tgz
+.git-credentials.local/
+
+# 本机私有文档（勿提交）
+docs/development/DESIGN.md
+docs/development/LOCAL-NOTES.md
