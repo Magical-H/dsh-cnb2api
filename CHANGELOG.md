@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.24
+
+### 修复
+- npm 包元数据补 `readmeFilename`（修复 npm 包页面不显示 README）。
+
 ## 0.9.23
 
 ### 新增
