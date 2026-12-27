@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { classifyFailure, createGateway, isLoopbackHost, lanAddresses } from '../lib/gateway.mjs';
+import { classifyFailure, createGateway, isLoopbackHost, lanAddresses , anthropicToOpenAI, openAIToAnthropic, anthropicSseFromOpenAI } from '../lib/gateway.mjs';
 
 /**
  * 一个假工作区网关。
@@ -97,6 +97,7 @@ async function gatewayOn(options) {
     ...(options.upstreamTimeoutMs === undefined ? {} : { upstreamTimeoutMs: options.upstreamTimeoutMs }),
     ...(options.upstreamIdleMs === undefined ? {} : { upstreamIdleMs: options.upstreamIdleMs }),
     ...(options.onRateLimit === undefined ? {} : { onRateLimit: options.onRateLimit }),
+    ...(options.getDefaultModel === undefined ? {} : { getDefaultModel: options.getDefaultModel }),
     log: () => {},
   });
   await gateway.start();
@@ -1061,4 +1062,82 @@ test('全部账号都 429 时返回 429（保持限流语义，不改成 503）'
     const res = await fetch(`${base}/v1/models`, { headers: { authorization: 'Bearer sk-local' } });
     assert.equal(res.status, 429);
   } finally { await gateway.stop(); await up.close(); }
+});
+
+
+test('Anthropic 转换：claude-* 映射到配置模型；system/图片/stop 均转 OpenAI', () => {
+  const o = anthropicToOpenAI({ model: 'claude-3-5-sonnet', system: 'sys', max_tokens: 100, stream: true,
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAA' } }] }],
+    stop_sequences: ['x'] }, 'deepseek-v4.1-flash');
+  assert.equal(o.model, 'deepseek-v4.1-flash');
+  assert.equal(o.messages[0].role, 'system');
+  assert.ok(Array.isArray(o.messages[1].content));
+  assert.equal(o.messages[1].content[1].type, 'image_url');
+  assert.equal(o.stop[0], 'x');
+  assert.equal(o.stream, true);
+});
+
+test('Anthropic 转换：OpenAI 响应 → Anthropic Message；SSE 事件序列', () => {
+  const msg = openAIToAnthropic({ id: 'abc', choices: [{ finish_reason: 'stop', message: { content: 'hello' } }], usage: { prompt_tokens: 3, completion_tokens: 4 } }, 'm');
+  assert.equal(msg.type, 'message');
+  assert.equal(msg.content[0].text, 'hello');
+  assert.equal(msg.usage.output_tokens, 4);
+  const sse = anthropicSseFromOpenAI('data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n', 'm');
+  assert.ok(sse.includes('event: message_start') && sse.includes('event: content_block_delta') && sse.includes('event: message_stop'));
+});
+
+
+test('/v1/messages 非流式：OpenAI JSON 上游 → Anthropic message JSON', async () => {
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ id: 'c1', choices: [{ finish_reason: 'stop', message: { content: 'hi' } }], usage: { prompt_tokens: 1, completion_tokens: 2 } }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const gateway = await gatewayOn({ monitor: monitorStub(`http://127.0.0.1:${server.address().port}`), getDefaultModel: () => 'deepseek-v4.1-flash' });
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    const res = await fetch(`${base}/v1/messages`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer sk-local', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-3-5-sonnet', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.type, 'message');
+    assert.equal(body.content[0].text, 'hi');
+  } finally { await gateway.stop(); await new Promise((resolve) => server.close(resolve)); }
+});
+
+test('/v1/messages 流式：边到边翻 Anthropic SSE（不整体缓冲）', async () => {
+  const upstream = await upstreamServer({ gapMs: 200 });
+  const gateway = await gatewayOn({ monitor: monitorStub(upstream.url), getDefaultModel: () => 'deepseek-v4.1-flash' });
+  try {
+    const base = `http://127.0.0.1:${gateway.status().port}`;
+    const started = Date.now();
+    const res = await fetch(`${base}/v1/messages`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer sk-local', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-3-5-sonnet', max_tokens: 10, stream: true, messages: [{ role: 'user', content: 'hi' }] }),
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') || '', /text\/event-stream/);
+    const arrivals = [];
+    let buffer = '';
+    for await (const chunk of res.body) {
+      buffer += Buffer.from(chunk).toString();
+      while (buffer.includes('\n\n')) {
+        const idx = buffer.indexOf('\n\n');
+        arrivals.push({ at: Date.now() - started, text: buffer.slice(0, idx) });
+        buffer = buffer.slice(idx + 2);
+      }
+    }
+    const all = arrivals.map((x) => x.text).join('\n');
+    assert.ok(all.includes('event: message_start'));
+    assert.ok(all.includes('content_block_delta'));
+    assert.ok(all.includes('"text":"A"') && all.includes('"text":"B"'));
+    assert.ok(all.includes('event: message_stop'));
+    const firstDelta = arrivals.find((x) => x.text.includes('content_block_delta'));
+    const lastAt = arrivals[arrivals.length - 1].at;
+    assert.ok(firstDelta && firstDelta.at < lastAt - 100, `首块应明显早于末块（${firstDelta && firstDelta.at} vs ${lastAt}）`);
+  } finally { await gateway.stop(); await upstream.close(); }
 });

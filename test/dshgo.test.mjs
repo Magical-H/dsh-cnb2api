@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attachDshGo, clampStrip, creditText, panelData, panelView, stripData, words } from '../lib/dshgo.mjs';
+import { attachDshGo, clampStrip, creditText, consoleData, consoleView, panelData, panelView, stripData, words } from '../lib/dshgo.mjs';
 
 const STATUS = {
   period: { daysLeft: 21 },
@@ -166,3 +166,61 @@ test('状态条按码点截断：超长必截断、不切代理对', () => {
   assert.equal(clampStrip(''), '');
 });
 
+
+
+test('控制台：各页 view 都是 v2 且不崩', () => {
+  for (const page of ['home', 'settings', 'acct', 'edit', 'models', 'del', 'add', 'add-org', 'add-repo', 'add-detail']) {
+    const v = consoleView({ page, repo: 'acme/gw' }, 'zh');
+    assert.equal(v.v, 2);
+    assert.equal(v.type, 'stack');
+  }
+  const home = consoleView({ page: 'home' }, 'zh');
+  assert.ok(JSON.stringify(home).includes('data.acctItems'));
+  const settings = consoleView({ page: 'settings' }, 'zh');
+  const js = JSON.stringify(settings);
+  for (const k of ['apiBase', 'locale', 'routing', 'onRateLimit', 'backupPassword', 'lowCreditMessage']) assert.ok(js.includes('data.form.' + k), k);
+  assert.equal(settings.children.find((c) => c.type === 'form').submit, 'con:save');
+});
+
+test('控制台：home 的账号列表带 action → con:acct；settings 的 form 初值来自 getSettings', () => {
+  const st = { ...STATUS, accounts: STATUS.accounts.map((a, i) => ({ ...a, repo: i ? 'acme/gw2' : 'acme/gw' })) };
+  const h = consoleData({ page: 'home' }, st, 'zh');
+  assert.equal(h.acctItems.length, 2);
+  assert.equal(h.acctItems[0].action.id, 'con:acct');
+  assert.equal(h.acctItems[0].action.args.repo, 'acme/gw');
+  const sdata = consoleData({ page: 'settings' }, st, 'zh', { settings: { apiBase: 'https://x', locale: 'en' } });
+  assert.equal(sdata.form.apiBase, 'https://x');
+  assert.equal(sdata.form.locale, 'en');
+  const a = consoleData({ page: 'acct', repo: 'acme/gw' }, st, 'zh');
+  assert.ok(Array.isArray(a.acctKeyValues) && a.acctKeyValues.length > 0);
+});
+
+test('控制台：attachDshGo 的 panel 有 actions（con:settings 等），view 直接用 consoleView', () => {
+  const registered = [];
+  const ctx = { inject: (deps, cb) => cb({ dshGo: { strip: () => {}, panel: (id, spec) => registered.push([id, spec]), refresh: () => {} } }) };
+  attachDshGo(ctx, async () => STATUS, { getSettings: () => ({ apiBase: 'x' }) });
+  const spec = registered.find((r) => r[0] === 'cnb2api-status')[1];
+  assert.ok(spec.actions && typeof spec.actions['con:settings'] === 'function');
+  assert.ok(spec.actions['con:save'] && spec.actions['con:probe']);
+  assert.equal(spec.view({}, { locale: 'zh' }).v, 2);
+});
+
+test('控制台：每个 view 的 action/id/submit/onChange 都有同名 actions handler', () => {
+  const registered = [];
+  const ctx = { inject: (deps, cb) => cb({ dshGo: { strip: () => {}, panel: (id, spec) => registered.push([id, spec]), refresh: () => {} } }) };
+  attachDshGo(ctx, async () => STATUS, { getSettings: () => ({}), getAccount: () => null });
+  const spec = registered.find((r) => r[0] === 'cnb2api-status')[1];
+  const pages = ['home', 'settings', 'acct', 'edit', 'models', 'del', 'add', 'add-org', 'add-repo', 'add-detail', 'transfer', 'import-preview', 'webdav'];
+  const miss = [];
+  const walk = (o, page) => {
+    if (Array.isArray(o)) { o.forEach((x) => walk(x, page)); return; }
+    if (!o || typeof o !== 'object') return;
+    for (const k of ['action', 'id', 'submit', 'onChange']) {
+      const val = o[k];
+      if (typeof val === 'string' && val && !spec.actions[val]) miss.push(`${page}:${k}=${val}`);
+    }
+    Object.values(o).forEach((x) => walk(x, page));
+  };
+  for (const page of pages) walk(consoleView({ page, repo: 'acme/gw' }, 'zh', ['files']), page);
+  assert.deepEqual(miss, []);
+});

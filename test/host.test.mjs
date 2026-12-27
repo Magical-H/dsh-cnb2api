@@ -121,7 +121,7 @@ function call(route, { url = '/', method = 'GET', headers = {} } = {}) {
   });
 }
 
-test('装配：三个工具与十一条自用路由', () => {
+test('装配：三个工具与十四条自用路由', () => {
   globalThis.fetch = backend().impl;
   const host = mount({ accounts: [] });
   assert.deepEqual([...host.tools.keys()].sort(), ['cnb2api_quota', 'cnb2api_start', 'cnb2api_status']);
@@ -135,6 +135,9 @@ test('装配：三个工具与十一条自用路由', () => {
     'exact /cnb2api/login/repo-scopes',
     'exact /cnb2api/login/repos',
     'exact /cnb2api/login/token',
+    'exact /cnb2api/models/default',
+    'exact /cnb2api/models/probe',
+    'exact /cnb2api/models/probe-all',
     'exact /cnb2api/start',
     'exact /cnb2api/status',
   ]);
