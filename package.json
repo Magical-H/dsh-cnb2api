@@ -1,6 +1,6 @@
 {
   "name": "dsh-cnb2api",
-  "version": "0.9.25",
+  "version": "0.9.26",
   "description": "把 CNB 工作区里的 cnb2api 网关变成 DSH 里地址永不变的模型供应商：自动跟随每次重启都会变的工作区地址，被停止时通过 CNB OpenAPI 重新拉起（AI credits 用尽则不启动），并显示 AI credits 与核时。网关提供固定基址并自动写入「设置 → 模型」。 / Stable-address model provider built on the cnb2api gateway in your own CNB workspace: follows the address that changes on every restart, restarts a stopped workspace, and shows AI credits and core-hours.",
   "license": "MIT",
   "author": "ikoude",

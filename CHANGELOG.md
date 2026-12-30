@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.26
+
+### 修复（同步 android-cnb2api 近期修复）
+- CNB 冻结类 403（errcode 10002/10005）识别为人话并标记账号 broken，不再当普通错误/权限不足。
+- 启动工作区前检查 CPU 核时：剩余 < 0.33 核时提前拦截（预冻结）；额度 failures 里含「冻结」也拦。
+- 识别 `/workspace/start` HTTP 200 但 body 为 `Pipeline prepare error`（预冻结/平台准备失败），给出可读错误。
+- 模型探测稳定性：并发闸门 6、瞬时失败 350ms 后重试一次、单模型验证超时 20s。
+- 429 错误 hint 读取上游 `retry_after`，提示「约 N 秒后重试」。
+
 ## 0.9.25
 
 ### 优化
