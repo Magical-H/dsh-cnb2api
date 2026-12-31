@@ -79,6 +79,7 @@ test('运行时长只到小时', () => {
   const now = Date.parse('2026-01-02T12:00:00Z');
   assert.equal(formatUptime(Date.parse('2026-01-02T11:30:00Z'), now), '30m');
   assert.equal(formatUptime(Date.parse('2026-01-02T04:00:00Z'), now), '8h');
+  assert.equal(formatUptime(Date.parse('2026-01-02T03:36:00Z'), now), '8h24m');
   assert.equal(formatUptime(Date.parse('2026-01-01T06:00:00Z'), now), '1d6h');
   assert.equal(formatUptime(0, now), '');
 });

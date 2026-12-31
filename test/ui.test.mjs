@@ -439,7 +439,7 @@ test('配置表单：已登录的账号显示组织与仓库下拉，而不是�
   // 全局区还有一个语言下拉；只看账号卡里的
   const selects = collect(tree, ['select'], rt)
     .filter((node) => /^cnb2api-\d+-/.test(String(node.props.id || '')));
-  assert.equal(selects.length, 4, '每个账号应当有组织与仓库两个下拉');
+  assert.equal(selects.length, 6, '两个账号各有 组织、仓库、默认模型 三个下拉');
 });
 
 test('配置表单：没验证令牌时不给组织/仓库下拉', () => {
@@ -1354,7 +1354,7 @@ test('备份区：范围选择、口令、本地导出导入、WebDAV 都在', (
   assert.equal(pass.props.type, 'password');
 
   const labels = collect(flat, ['button'], rt).map((b) => b.kids.join(''));
-  for (const want of ['导出', '上传', '下载']) {
+  for (const want of ['导出到文件', '上传', '下载']) {
     assert.ok(labels.includes(want), `要有「${want}」按钮`);
   }
   // 导入是 label[for] 触发的文件选择

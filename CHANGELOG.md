@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.9.26
+
+### 修复（同步 android-cnb2api 近期修复）
+- CNB 冻结类 403（errcode 10002/10005）识别为人话并标记账号 broken，不再当普通错误/权限不足。
+- 启动工作区前检查 CPU 核时：剩余 < 0.33 核时提前拦截（预冻结）；额度 failures 里含「冻结」也拦。
+- 识别 `/workspace/start` HTTP 200 但 body 为 `Pipeline prepare error`（预冻结/平台准备失败），给出可读错误。
+- 模型探测稳定性：并发闸门 6、瞬时失败 350ms 后重试一次、单模型验证超时 20s。
+- 429 错误 hint 读取上游 `retry_after`，提示「约 N 秒后重试」。
+
+## 0.9.25
+
+### 优化
+- 隐藏 dsh-Go 原生「设置」入口（`Config.hidden()`）：该入口在 dsh-Go 上不可用（#4015），设置统一从状态条 → 控制台（或网页版）进入。控制台设置与网页版设置不受影响。
+
+## 0.9.24
+
+### 修复
+- npm 包元数据补 `readmeFilename`（修复 npm 包页面不显示 README）。
+
+## 0.9.23
+
+### 新增
+- **dsh-Go 全功能控制台**（点状态条进入）：账号列表（可用额度/核时/运行时长）、账号详情、编辑/删除账号、设置、添加账号向导（① 令牌 → ② 组织 → ③ 仓库 → ④ 可选项）、模型管理。
+- **模型管理**：探测某账号可用模型 / 批量「刷新并探测模型」/ 设为默认模型；新增账号时也能先探测再设默认模型；记录可用模型数、最近检查时间。
+- **Anthropic Messages 兼容**：网关新增 `POST /v1/messages`（非流式 + 真流式 SSE），`GET /health` 健康检查。
+- **用量趋势**：`creditSamples` 采样持久化（重启仍在）；`startTime` 多字段解析、`formatUptime` 支持分钟。
+- **备份导入导出（dsh-Go 控制台）**：设置 → 导入导出账号 —— 备份范围（账号+设置/只账号/只设置）、加密口令、导出到文件、从文件导入（`files` 能力系统文件选择器）、WebDAV 设置/上传/下载、导入预览。
+- 小屏 UI 优化：短网关地址、账号行重排（运行时长·额度 / 状态）、详情页拆行（地址/分支/实例/运行）、模型管理页头拆行等。
+
+### 修复
+- 网页版保存账号不再清空 `model` / `availableModels` / `modelTotal` / `modelsCheckedAt` / `creditSamples`（round-trip）。
+- dsh-Go 编辑账号页预填 token/PROXY_KEY/branch/port；添加账号 ④ 的输入在「探测模型」后不再被清空。
+- 配置签名排除 `creditSamples` 等动态字段，避免 30s 写回触发 reconcile 重置巡检定时器。
+- 备份白名单纳入新账号字段；`replaceCredentials` 从 creditSamples 恢复历史。
+- Anthropic 路径非 2xx 状态透传、错误体改 Anthropic 形状；修复 capture response 的 Uint8Array 字节处理。
+- 控制台备份范围选择改用 `options` 单选（避免 list 箭头与输入草稿的「未保存，请重试」）；补 action-id 一致性测试。
+- 若干文案/i18n 与死代码清理。
+
 ## 0.9.22
 
 ### 修复 / 优化

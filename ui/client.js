@@ -106,6 +106,13 @@ window.__ModuleLoader__.load({
       },
       form: {
         title: 'CNB 账号',
+        modelDefault: '默认模型',
+        modelNone: '未设置',
+        modelProbe: '探测模型',
+        modelProbeAll: '全量探测',
+        modelProbing: '探测中…',
+        modelHint: '探测模型会逐个验证（会消耗少量额度）；可用模型来自最近一次探测',
+        modelFound: (n, total) => `可用 ${n}/${total} 个模型`,
         accounts: 'CNB 账号',
         orb: '显示悬浮球',
         orbHint: '在窗口角落显示一个可拖动的圆球，显示总额度使用比例',
@@ -213,16 +220,16 @@ window.__ModuleLoader__.load({
         gatewayStatus: '当前运行状态',
         groupCredit: '余额与提示',
         groupOther: '其它',
-        groupBackup: '备份与还原',
-        backupScope: '备份内容',
+        groupBackup: '账号导入导出',
+        backupScope: '备份范围',
         backupScopeAccounts: '只账号',
         backupScopeSettings: '只设置',
         backupScopeAll: '账号 + 设置',
         backupPassword: '加密口令',
         backupPasswordHint: '留空导出明文 JSON（含令牌）；填了就加密，导入时要同一口令',
-        backupLocal: '本地文件',
-        backupExport: '导出',
-        backupImport: '导入',
+        backupLocal: '本地备份',
+        backupExport: '导出到文件',
+        backupImport: '从文件导入',
         backupWebdav: 'WebDAV',
         backupWebdavUrlHint: '目录或完整文件路径；只填目录会自动补 cnb2api-backup.json',
         backupWebdavUser: '用户名',
@@ -369,6 +376,13 @@ window.__ModuleLoader__.load({
       },
       form: {
         title: 'CNB accounts',
+        modelDefault: 'Default model',
+        modelNone: 'Not set',
+        modelProbe: 'Probe models',
+        modelProbeAll: 'Probe all',
+        modelProbing: 'Probing…',
+        modelHint: 'Probing verifies each model (uses a little credit); the list comes from the last probe',
+        modelFound: (n, total) => `${n}/${total} models usable`,
         accounts: 'CNB accounts',
         orb: 'Show floating ball',
         orbHint: 'A draggable ring in the corner showing total quota usage',
@@ -476,16 +490,16 @@ window.__ModuleLoader__.load({
         gatewayStatus: 'Current status',
         groupCredit: 'Credit & alerts',
         groupOther: 'Other',
-        groupBackup: 'Backup & restore',
+        groupBackup: 'Account import / export',
         backupScope: 'What to back up',
         backupScopeAccounts: 'Accounts only',
         backupScopeSettings: 'Settings only',
         backupScopeAll: 'Accounts + settings',
         backupPassword: 'Passphrase',
         backupPasswordHint: 'Leave empty to export plain JSON (contains tokens); set one to encrypt',
-        backupLocal: 'Local file',
-        backupExport: 'Export',
-        backupImport: 'Import',
+        backupLocal: 'Local backup',
+        backupExport: 'Export to file',
+        backupImport: 'Import from file',
         backupWebdav: 'WebDAV',
         backupWebdavUrlHint: 'A folder or a full file path; a folder gets cnb2api-backup.json appended',
         backupWebdavUser: 'Username',
@@ -1536,6 +1550,12 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
       proxyKey: String(raw?.proxyKey ?? ''),
       branch: String(raw?.branch ?? ''),
       port: raw?.port === undefined || raw?.port === null ? '' : String(raw.port),
+      // 这 5 个是 dsh-Go 面板/探测写入的新字段：普通「保存」不能把它们洗掉
+      model: String(raw?.model ?? ''),
+      availableModels: Array.isArray(raw?.availableModels) ? raw.availableModels.map(String) : [],
+      modelTotal: Number(raw?.modelTotal) || 0,
+      modelsCheckedAt: Number(raw?.modelsCheckedAt) || 0,
+      creditSamples: String(raw?.creditSamples ?? ''),
     });
 
     /**
@@ -1571,6 +1591,12 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
         if (row.branch.trim()) account.branch = row.branch.trim();
         const port = Number(row.port);
         if (Number.isFinite(port) && port > 0) account.port = port;
+        // round-trip：dsh-Go 面板写入的字段（默认模型 / 探测结果 / 用量采样）不能在网页保存时丢
+        if (row.model) account.model = row.model;
+        if (Array.isArray(row.availableModels) && row.availableModels.length) account.availableModels = row.availableModels;
+        if (row.modelTotal) account.modelTotal = row.modelTotal;
+        if (row.modelsCheckedAt) account.modelsCheckedAt = row.modelsCheckedAt;
+        if (row.creditSamples) account.creditSamples = row.creditSamples;
         return account;
       });
     }
@@ -1688,7 +1714,7 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
      * does not fail loudly — it silently attaches to whatever matches — so both
      * are chosen from live lists instead of typed.
      */
-    function AccountCard({ index, row, problem, t, disabled, onChange, onRemove, onCancel, onToggleCollapse, collapsed, onPermChange, onVerifiedChange, draggable, onDragStart, onDragEnd, onDragOverCard, onDropCard, overCard }) {
+    function AccountCard({ index, row, problem, t, disabled, onChange, onRemove, onCancel, onToggleCollapse, collapsed, onPermChange, onVerifiedChange, draggable, onDragStart, onDragEnd, onDragOverCard, onDropCard, overCard, statusAccount, onReloadStatus }) {
       const id = (suffix) => `cnb2api-${index}-${suffix}`;
       const [more, setMore] = useState(false);
       const [confirming, setConfirming] = useState(false);
@@ -1703,6 +1729,29 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
       const [showKey, setShowKey] = useState(false);
       // PROXY_KEY 的验证结果：密钥填错在别处不会暴露，只能靠"问一次网关"
       const [keyCheck, setKeyCheck] = useState({ phase: 'idle', message: null });
+
+      // 模型：默认模型来自该账号的 availableModels（最近一次探测结果，存配置）
+      const [modelBusy, setModelBusy] = useState(false);
+      const [modelNote, setModelNote] = useState(null);
+      const probeModels = async () => {
+        if (!row.repo.trim() || modelBusy) return;
+        setModelBusy(true); setModelNote(null);
+        try {
+          const { ok, body } = await postJson('/cnb2api/models/probe', { repo: row.repo.trim() });
+          if (!ok || !body.ok) setModelNote((body && body.reason) || '探测失败');
+          else setModelNote(t.form.modelFound((body.usable || []).length, body.total || 0));
+          if (onReloadStatus) onReloadStatus();
+        } catch (error) { setModelNote(String(error?.message || error)); }
+        finally { setModelBusy(false); }
+      };
+      const setDefaultModel = async (model) => {
+        try {
+          const { ok, body } = await postJson('/cnb2api/models/default', { repo: row.repo.trim(), model });
+          if (!ok || !body.ok) setModelNote((body && body.reason) || '设置失败');
+          else setModelNote(null);
+          if (onReloadStatus) onReloadStatus();
+        } catch (error) { setModelNote(String(error?.message || error)); }
+      };
 
       // 请求序号：连着改令牌再点两次「验证」时会有两个请求在飞，先发的后到。
       // 没有它的话，旧请求会把新令牌的结论覆盖掉 —— 界面显示旧用户名，
@@ -2069,6 +2118,26 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
 
         signedIn
           ? h('div', null,
+            h('div', { className: 'cnb2api-field' },
+              h('label', { className: 'cnb2api-label', htmlFor: id('model') }, t.form.modelDefault),
+              h('div', { className: 'cnb2api-row' },
+                h('select', {
+                  id: id('model'),
+                  className: 'cnb2api-input',
+                  value: (statusAccount && statusAccount.model) || '',
+                  disabled: disabled || modelBusy,
+                  onChange: (event) => { void setDefaultModel(event.target.value); },
+                },
+                  h('option', { value: '' }, t.form.modelNone),
+                  ...((statusAccount && Array.isArray(statusAccount.availableModels) ? statusAccount.availableModels : []).map((model) => h('option', { value: model, key: model }, model))),
+                ),
+                h('button', {
+                  type: 'button',
+                  className: 'cnb2api-btn',
+                  disabled: disabled || modelBusy || !row.repo.trim(),
+                  onClick: () => { void probeModels(); },
+                }, modelBusy ? t.form.modelProbing : t.form.modelProbe)),
+              h('span', { className: 'cnb2api-hint' }, modelNote || t.form.modelHint)),
             h('button', {
               type: 'button',
               className: 'cnb2api-btn',
@@ -2107,7 +2176,7 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
     function ConfigForm({ form }) {
       const orb = useOrbVisibility();
       // 网关运行状态并进配置表单（配置区在「包含的组件」之前），需要状态快照。
-      const { data: statusData } = useSnapshot();
+      const { data: statusData, reload: reloadStatus } = useSnapshot();
       const [snapshot, setSnapshot] = useState(() => form.getSnapshot());
       const [rows, setRows] = useState(null);
       const [general, setGeneral] = useState(null);
@@ -2124,6 +2193,8 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
       });
       const [dirty, setDirty] = useState(false);
       const [saving, setSaving] = useState(false);
+      const [probeAllBusy, setProbeAllBusy] = useState(false);
+      const [probeAllNote, setProbeAllNote] = useState(null);
       const [note, setNote] = useState(null);
       // 提示只显示在「用户刚点的那条保存栏」上，避免上下两条各显示一遍「已保存」
       const [noteBar, setNoteBar] = useState('top');
@@ -2526,6 +2597,23 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
         h('div', { className: 'cnb2api-head' },
           h('h3', { className: 'cnb2api-title' }, t.form.accounts),
           h('span', { className: 'cnb2api-count' }, rows.length),
+          rows.length > 0
+            ? h('button', {
+              type: 'button',
+              className: 'cnb2api-btn',
+              disabled: probeAllBusy,
+              onClick: async () => {
+                setProbeAllBusy(true); setProbeAllNote(null);
+                try {
+                  const { ok, body } = await postJson('/cnb2api/models/probe-all', {});
+                  setProbeAllNote(ok && body.ok ? (body.summary || '') : (body.reason || '探测失败'));
+                  await reloadStatus();
+                } catch (error) { setProbeAllNote(String(error?.message || error)); }
+                finally { setProbeAllBusy(false); }
+              },
+            }, probeAllBusy ? t.form.modelProbing : t.form.modelProbeAll)
+            : null,
+          probeAllNote ? h('span', { className: 'cnb2api-hint' }, probeAllNote) : null,
           rows.length > 1
             ? h('button', {
               type: 'button',
@@ -2542,6 +2630,8 @@ select.cnb2api-input:disabled { cursor: not-allowed; color: var(--dsw-alias-labe
           index,
           row,
           problem: problems[index],
+          statusAccount: (statusData && Array.isArray(statusData.accounts) ? statusData.accounts : []).find((a) => a.repo === String(row.repo || '').trim()) || null,
+          onReloadStatus: reloadStatus,
           t,
           disabled: !writable,
           collapsed: folded.has(row._id),
